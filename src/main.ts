@@ -26,9 +26,18 @@ import {
   type AuthDraft,
   type AuthMode,
 } from './authOnboarding'
+import {
+  bindOwnerHome,
+  emptyOwnerDash,
+  loadOwnerDash,
+  renderAdminOverview,
+  renderOwnerHome,
+  type OwnerDashState,
+} from './ownerDashboard'
 
 type Section =
   | 'overview'
+  | 'home'
   | 'businesses'
   | 'inbox'
   | 'users'
@@ -82,6 +91,7 @@ const state = {
   authMode: 'login' as AuthMode,
   authDraft: emptyAuthDraft() as AuthDraft,
   users: [] as LabAuthUser[],
+  ownerDash: emptyOwnerDash() as OwnerDashState,
 }
 
 let toastSeq = 1
@@ -149,8 +159,58 @@ function statusPill(status: string) {
   return `<span class="pill${cls}">${escapeHtml(s)}</span>`
 }
 
+function isSuperAdmin() {
+  return state.user?.role === 'SUPERADMIN'
+}
+
+function isBusinessRole() {
+  const role = state.user?.role
+  return role === 'BUSINESS_OWNER' || role === 'STAFF'
+}
+
+function allowedSections(): Section[] {
+  if (isSuperAdmin()) {
+    return [
+      'overview',
+      'inbox',
+      'users',
+      'playground',
+      'ai',
+      'events',
+      'aiActivity',
+      'chat',
+      'businesses',
+    ]
+  }
+  // Business owner / staff: focused product surface only
+  return ['home', 'inbox', 'chat', 'aiActivity']
+}
+
 function navButton(id: Section, label: string) {
   return `<button class="nav-btn${state.section === id ? ' active' : ''}" type="button" data-nav="${id}">${label}</button>`
+}
+
+function ownerNavHtml() {
+  return `
+    ${navButton('home', 'Dashboard')}
+    ${navButton('inbox', 'Inbox')}
+    ${navButton('chat', 'Chat')}
+    ${navButton('aiActivity', 'AI activity')}
+  `
+}
+
+function adminNavHtml() {
+  return `
+    ${navButton('overview', 'Overview')}
+    ${navButton('inbox', 'All inboxes')}
+    ${navButton('users', 'Users')}
+    ${navButton('playground', 'Playground')}
+    ${navButton('ai', 'Global AI keys')}
+    ${navButton('aiActivity', 'AI activity')}
+    ${navButton('events', 'Events')}
+    ${navButton('chat', 'Chat')}
+    ${navButton('businesses', 'Legacy JSON')}
+  `
 }
 
 function renderAuthScreen() {
@@ -158,33 +218,23 @@ function renderAuthScreen() {
 }
 
 function shell(content: string) {
-  const biz = selectedBusiness()
   const user = state.user
+  const contentClass = state.section === 'home' || state.section === 'overview' ? 'content od-content' : 'content'
   return `
-  <div class="shell">
+  <div class="shell ${isBusinessRole() ? 'shell-owner' : 'shell-admin'}">
     <aside class="sidebar${state.navOpen ? ' open' : ''}">
       <div class="brand">
-        <strong>WhatsApp Cloud Lab</strong>
-        <span>${escapeHtml(user?.role || '…')} · Inworld + Whisper</span>
+        <strong>${isSuperAdmin() ? 'WhatsApp Lab Admin' : 'WhatsApp Business'}</strong>
+        <span>${escapeHtml(user?.role || '…')}</span>
       </div>
       <nav class="nav">
-        ${navButton('overview', 'Overview')}
-        ${navButton('inbox', 'Inbox + tenants')}
-        ${user?.role === 'SUPERADMIN' || user?.role === 'BUSINESS_OWNER' ? navButton('users', 'Users') : ''}
-        ${navButton('playground', 'Playground')}
-        ${navButton('ai', 'AI (Inworld)')}
-        ${navButton('businesses', 'Legacy JSON')}
-        ${navButton('chat', 'Legacy chat')}
-        ${navButton('events', 'Events')}
-        ${navButton('aiActivity', 'AI activity')}
+        ${isSuperAdmin() ? adminNavHtml() : ownerNavHtml()}
       </nav>
       <div class="sidebar-foot">
         <div class="muted small">${escapeHtml(user?.email || '')}</div>
         <div class="muted small">${user?.business ? escapeHtml(user.business.name) : user?.role === 'SUPERADMIN' ? 'All businesses' : ''}</div>
         <button class="btn ghost" type="button" data-action="logout" style="margin-top:0.5rem;width:100%">Logout</button>
-        <div class="muted small">API ${escapeHtml(getApiOrigin() || 'same-origin proxy')}</div>
         <div class="muted small">${state.healthOk ? 'Backend online' : state.healthOk === false ? 'Backend offline' : '…'}</div>
-        ${biz ? `<div class="muted small">Legacy: ${escapeHtml(biz.name)}</div>` : ''}
       </div>
     </aside>
     <main class="main">
@@ -198,7 +248,7 @@ function shell(content: string) {
           <button class="btn ghost" type="button" data-action="refresh" ${state.busy ? 'disabled' : ''}>Refresh</button>
         </div>
       </header>
-      <div class="content">${content}</div>
+      <div class="${contentClass}">${content}</div>
     </main>
     <div class="scrim${state.navOpen ? ' show' : ''}" data-action="close-nav"></div>
   </div>
@@ -209,17 +259,19 @@ function shell(content: string) {
 function sectionTitle(section: Section) {
   switch (section) {
     case 'overview':
-      return 'Overview'
+      return 'Admin overview'
+    case 'home':
+      return 'Your dashboard'
     case 'businesses':
       return 'Businesses (legacy JSON)'
     case 'inbox':
-      return 'Shared inbox'
+      return isSuperAdmin() ? 'All inboxes' : 'Inbox'
     case 'users':
       return 'Users'
     case 'playground':
       return 'Playground settings'
     case 'ai':
-      return 'AI reply'
+      return 'Global AI keys'
     case 'chat':
       return 'Chat'
     case 'events':
@@ -234,27 +286,36 @@ function sectionTitle(section: Section) {
 function sectionSubtitle(section: Section) {
   switch (section) {
     case 'overview':
-      return 'Shared webhook + one connection per shop'
+      return 'Full platform control for Superadmin'
+    case 'home':
+      return 'WhatsApp, prompt, reply modes - your shop only'
     case 'businesses':
-      return 'Legacy JSON store (still works for lab_local AI)'
+      return 'Legacy JSON store (admin lab tools)'
     case 'inbox':
-      return 'Prisma multi-tenant inbox · branch phones · encrypted tokens'
+      return isSuperAdmin()
+        ? 'Every tenant conversation'
+        : 'Customer chats for your business'
     case 'users':
-      return state.user?.role === 'SUPERADMIN'
-        ? 'All lab users'
-        : 'Users in your business'
+      return 'Owners and staff'
     case 'playground':
-      return 'Meta App ID, Embedded Signup config, public callback URL'
+      return 'Meta App ID, Embedded Signup, public webhook URL'
     case 'ai':
-      return 'Chat + TTS = Inworld · Voice notes STT = Groq Whisper'
+      return 'Inworld + Whisper keys for the whole lab'
     case 'chat':
-      return 'Per-business conversations (lab_local when Meta is not connected)'
+      return 'Message threads'
     case 'events':
-      return 'Live webhook + send log'
+      return 'Webhook and send log'
     case 'aiActivity':
-      return 'Pipeline steps for each AI reply'
+      return 'What the assistant did'
     default:
       return ''
+  }
+}
+
+function ensureAllowedSection() {
+  const allowed = allowedSections()
+  if (!allowed.includes(state.section)) {
+    state.section = isSuperAdmin() ? 'overview' : 'home'
   }
 }
 
@@ -291,10 +352,24 @@ function render() {
     bindAuth()
     return
   }
+  ensureAllowedSection()
   let body = '<div class="card"><p class="muted">Loading…</p></div>'
   switch (state.section) {
     case 'overview':
-      body = renderOverview()
+      body = isSuperAdmin()
+        ? renderAdminOverview({
+            businessCount: state.inbox.labBusinesses.length || state.config?.businessCount || 0,
+            connectedCount: state.config?.connectedBusinessCount || 0,
+            userEmail: state.user.email,
+            callbackUrl: state.config?.callbackUrl,
+            messagesIn: state.config?.messagesReceived,
+            messagesOut: state.config?.messagesSent,
+            businessOptionsHtml: businessOptionsHtml(true),
+          })
+        : renderOwnerHome(state.ownerDash)
+      break
+    case 'home':
+      body = renderOwnerHome(state.ownerDash)
       break
     case 'businesses':
       body = renderBusinesses()
@@ -342,9 +417,12 @@ function bindAuth() {
       setAuthToken(result.token)
       state.user = result.user
       state.authDraft = emptyAuthDraft()
-      if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
+      if (result.user.businessId) {
+        state.inbox.labBusinessId = result.user.businessId
+        state.ownerDash.businessId = result.user.businessId
+      }
       toast('ok', `Signed in as ${result.user.role}`)
-      state.section = result.user.role === 'SUPERADMIN' ? 'overview' : 'inbox'
+      state.section = result.user.role === 'SUPERADMIN' ? 'overview' : 'home'
       await refreshAll()
     },
     onRegister: async (payload) => {
@@ -355,9 +433,12 @@ function bindAuth() {
       setAuthToken(result.token)
       state.user = result.user
       state.authDraft = emptyAuthDraft()
-      if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
-      toast('ok', 'Shop created - connect WhatsApp next')
-      state.section = 'inbox'
+      if (result.user.businessId) {
+        state.inbox.labBusinessId = result.user.businessId
+        state.ownerDash.businessId = result.user.businessId
+      }
+      toast('ok', 'Shop created - connect WhatsApp on your dashboard')
+      state.section = 'home'
       await refreshAll()
     },
     onBootstrap: async (payload) => {
@@ -382,52 +463,6 @@ function copyRow(label: string, value: string, hint = '') {
       </div>
       <button class="btn ghost" type="button" data-copy="${escapeHtml(value || '')}">Copy</button>
     </div>
-  `
-}
-
-function renderOverview() {
-  const cfg = state.config
-  if (!cfg) return `<div class="card"><p class="muted">No config yet</p></div>`
-  return `
-  <div class="grid-2">
-    <div class="card">
-      <h2>Webhook</h2>
-      ${copyRow('Callback URL', cfg.callbackUrl, 'Same URL for every business')}
-      ${copyRow('Verify token', cfg.verifyToken)}
-      <p class="muted small">Verified: ${cfg.webhookVerifiedAt ? escapeHtml(cfg.webhookVerifiedAt) : 'not yet'}</p>
-      <p class="muted small">Posts received: ${cfg.webhookPostsReceived} · In ${cfg.messagesReceived} · Out ${cfg.messagesSent}</p>
-    </div>
-    <div class="card">
-      <h2>Businesses</h2>
-      <p><strong>${cfg.connectedBusinessCount}</strong> connected / ${cfg.businessCount} total</p>
-      <p class="muted small">AI: Inworld · STT: Groq Whisper · TTS: Inworld</p>
-      <p class="muted small">Inworld key: ${cfg.hasInworldApiKey ? escapeHtml(cfg.inworldApiKeyMasked || 'set') : 'missing'}</p>
-      <p class="muted small">Whisper key: ${cfg.hasGroqApiKey ? escapeHtml(cfg.groqApiKeyMasked || 'set') : 'missing'}</p>
-      <div class="row gap">
-        <button class="btn primary" type="button" data-nav="businesses">Manage businesses</button>
-        <button class="btn" type="button" data-nav="playground">Playground</button>
-      </div>
-    </div>
-  </div>
-  <div class="card" style="margin-top:1rem">
-    <h2>Quick lab test</h2>
-    <p class="muted">Simulate an inbound WhatsApp text without Meta (uses selected business + lab_local replies).</p>
-    <form id="simulate-form" class="form-grid">
-      <label>Business
-        <select name="businessId">${businessOptionsHtml(true)}</select>
-      </label>
-      <label>From phone
-        <input name="from" value="9779800000001" />
-      </label>
-      <label class="span-2">Message
-        <input name="text" value="Hello, I want to book a haircut" />
-      </label>
-      <div class="span-2 row gap">
-        <button class="btn primary" type="submit">Simulate inbound</button>
-        <button class="btn" type="button" data-nav="chat">Open chat</button>
-      </div>
-    </form>
-  </div>
   `
 }
 
@@ -874,6 +909,28 @@ function bindSection() {
     })
   }
 
+  if (state.section === 'home' || (state.section === 'overview' && isBusinessRole())) {
+    bindOwnerHome(state.ownerDash, {
+      toast,
+      render,
+      goNav: (section) => {
+        state.section = section as Section
+        render()
+        void refreshSectionData()
+      },
+    })
+  }
+
+  if (state.section === 'overview' && isSuperAdmin()) {
+    document.querySelectorAll<HTMLButtonElement>('.od-shortcut[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.section = (btn.dataset.nav as Section) || 'inbox'
+        render()
+        void refreshSectionData()
+      })
+    })
+  }
+
   if (state.section === 'inbox') {
     bindInbox(state.inbox, { toast, render })
   }
@@ -1210,13 +1267,25 @@ async function refreshSectionData() {
     await loadMemory()
     render()
   }
-  if (state.section === 'inbox') {
+  if (state.section === 'home' || (state.section === 'overview' && isBusinessRole())) {
+    try {
+      if (state.user?.businessId) state.ownerDash.businessId = state.user.businessId
+      await loadOwnerDash(state.ownerDash)
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Dashboard load failed')
+    }
+    render()
+  }
+  if (state.section === 'inbox' || state.section === 'overview') {
     try {
       await loadInbox(state.inbox)
     } catch (err) {
-      toast('err', err instanceof Error ? err.message : 'Inbox load failed')
+      if (state.section === 'inbox') {
+        toast('err', err instanceof Error ? err.message : 'Inbox load failed')
+      }
     }
-    render()
+    if (state.section === 'inbox') render()
+    else if (state.section === 'overview' && isSuperAdmin()) render()
   }
   if (state.section === 'users') {
     try {
@@ -1240,7 +1309,10 @@ async function refreshAll() {
       try {
         const me = await api.me()
         state.user = me.user
-        if (me.user.businessId) state.inbox.labBusinessId = me.user.businessId
+        if (me.user.businessId) {
+          state.inbox.labBusinessId = me.user.businessId
+          state.ownerDash.businessId = me.user.businessId
+        }
       } catch {
         setAuthToken(null)
         state.user = null
@@ -1251,19 +1323,24 @@ async function refreshAll() {
       render()
       return
     }
+    ensureAllowedSection()
     const [health, config, events] = await Promise.all([
       api.health().catch(() => ({ ok: false })),
-      api.getConfig(),
-      api.events(120),
+      api.getConfig().catch(() => null),
+      api.events(120).catch(() => ({ events: [] as StoredEvent[] })),
     ])
     state.healthOk = Boolean(health.ok)
-    applyConfig(config)
+    if (config) applyConfig(config)
     state.events = events.events || []
     if (state.section === 'chat') {
       await loadConversations()
       await loadMemory()
     }
-    if (state.section === 'inbox') {
+    if (state.section === 'home' || (state.section === 'overview' && isBusinessRole())) {
+      if (state.user.businessId) state.ownerDash.businessId = state.user.businessId
+      await loadOwnerDash(state.ownerDash).catch(() => {})
+    }
+    if (state.section === 'inbox' || state.section === 'overview') {
       await loadInbox(state.inbox).catch(() => {})
     }
     if (state.section === 'users') {

@@ -332,6 +332,33 @@ export const api = {
       `/api/v1/lab/businesses/${businessId}/branches`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  v1GetSettings: (businessId: string) =>
+    request<{
+      ok: boolean
+      settings: {
+        id: string
+        name: string
+        slug: string
+        systemPrompt: string
+        responseMode: string
+        autoReplyEnabled: boolean
+        branches: Array<{ id: string; name: string }>
+        integrations: Array<Record<string, unknown>>
+      }
+    }>(`/api/v1/lab/businesses/${businessId}/settings`),
+  v1SaveSettings: (
+    businessId: string,
+    body: {
+      systemPrompt?: string
+      responseMode?: string
+      autoReplyEnabled?: boolean
+      name?: string
+    },
+  ) =>
+    request<{ ok: boolean; settings: Record<string, unknown> }>(
+      `/api/v1/lab/businesses/${businessId}/settings`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
   v1ConnectWhatsApp: (body: Record<string, unknown>) =>
     request<{ ok: boolean; integration?: unknown; error?: string }>(
       '/api/v1/integrations/whatsapp/connect',
