@@ -19,6 +19,13 @@ import {
   renderInbox,
   type InboxState,
 } from './inboxPanel'
+import {
+  bindAuthOnboarding,
+  emptyAuthDraft,
+  renderAuthOnboarding,
+  type AuthDraft,
+  type AuthMode,
+} from './authOnboarding'
 
 type Section =
   | 'overview'
@@ -30,8 +37,6 @@ type Section =
   | 'chat'
   | 'events'
   | 'aiActivity'
-
-type AuthMode = 'login' | 'register' | 'bootstrap'
 
 type Toast = { id: number; kind: 'ok' | 'err' | 'info'; text: string }
 
@@ -75,6 +80,7 @@ const state = {
   inbox: emptyInboxState() as InboxState,
   user: null as LabAuthUser | null,
   authMode: 'login' as AuthMode,
+  authDraft: emptyAuthDraft() as AuthDraft,
   users: [] as LabAuthUser[],
 }
 
@@ -148,52 +154,7 @@ function navButton(id: Section, label: string) {
 }
 
 function renderAuthScreen() {
-  if (state.authMode === 'register') {
-    return `
-    <div class="auth-screen">
-      <form id="auth-register" class="card auth-card">
-        <h1>Register business</h1>
-        <p class="muted">Creates a BUSINESS_OWNER account + main branch.</p>
-        <label>Your name <input name="name" required /></label>
-        <label>Email <input name="email" type="email" required /></label>
-        <label>Password (min 8) <input name="password" type="password" minlength="8" required /></label>
-        <label>Business name <input name="businessName" required placeholder="Arohi Salon" /></label>
-        <label>Main branch <input name="mainBranchName" value="Main" /></label>
-        <button class="btn primary" type="submit">Create account</button>
-        <button class="btn ghost" type="button" data-auth-mode="login">Back to login</button>
-      </form>
-    </div>`
-  }
-  if (state.authMode === 'bootstrap') {
-    return `
-    <div class="auth-screen">
-      <form id="auth-bootstrap" class="card auth-card">
-        <h1>Create first Superadmin</h1>
-        <p class="muted">Only works when no SUPERADMIN exists yet.</p>
-        <label>Name <input name="name" value="Super Admin" /></label>
-        <label>Email <input name="email" type="email" required /></label>
-        <label>Password (min 8) <input name="password" type="password" minlength="8" required /></label>
-        <button class="btn primary" type="submit">Create superadmin</button>
-        <button class="btn ghost" type="button" data-auth-mode="login">Back to login</button>
-      </form>
-    </div>`
-  }
-  return `
-  <div class="auth-screen">
-    <form id="auth-login" class="card auth-card">
-      <h1>WhatsApp Lab login</h1>
-      <p class="muted">Superadmin sees all businesses. Business owners see only theirs.</p>
-      <label>Email <input name="email" type="email" required autocomplete="username" /></label>
-      <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
-      <button class="btn primary" type="submit">Login</button>
-      <div class="row gap" style="margin-top:0.75rem">
-        <button class="btn ghost" type="button" data-auth-mode="register">Register business</button>
-        <button class="btn ghost" type="button" data-auth-mode="bootstrap">First superadmin</button>
-      </div>
-    </form>
-  </div>
-  ${toastHtml()}
-  `
+  return `${renderAuthOnboarding(state.authMode, state.authDraft)}${toastHtml()}`
 }
 
 function shell(content: string) {
@@ -366,66 +327,48 @@ function render() {
 }
 
 function bindAuth() {
-  document.querySelectorAll<HTMLButtonElement>('[data-auth-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.authMode = (btn.dataset.authMode as AuthMode) || 'login'
-      render()
-    })
-  })
-  document.getElementById('auth-login')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault()
-    const fd = new FormData(ev.target as HTMLFormElement)
-    try {
-      const result = await api.login(String(fd.get('email') || ''), String(fd.get('password') || ''))
+  bindAuthOnboarding(state.authMode, state.authDraft, {
+    toast,
+    setMode: (mode) => {
+      state.authMode = mode
+      if (mode === 'register') state.authDraft.registerStep = 1
+    },
+    setDraft: (patch) => {
+      state.authDraft = { ...state.authDraft, ...patch }
+    },
+    render,
+    onLogin: async (email, password) => {
+      const result = await api.login(email, password)
       setAuthToken(result.token)
       state.user = result.user
+      state.authDraft = emptyAuthDraft()
       if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
-      toast('ok', `Logged in as ${result.user.role}`)
+      toast('ok', `Signed in as ${result.user.role}`)
+      state.section = result.user.role === 'SUPERADMIN' ? 'overview' : 'inbox'
       await refreshAll()
-    } catch (err) {
-      toast('err', err instanceof Error ? err.message : 'Login failed')
-      render()
-    }
-  })
-  document.getElementById('auth-register')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault()
-    const fd = new FormData(ev.target as HTMLFormElement)
-    try {
+    },
+    onRegister: async (payload) => {
       const result = await api.registerBusiness({
-        email: String(fd.get('email') || ''),
-        password: String(fd.get('password') || ''),
-        name: String(fd.get('name') || ''),
-        businessName: String(fd.get('businessName') || ''),
-        mainBranchName: String(fd.get('mainBranchName') || 'Main'),
+        ...payload,
+        city: payload.city || undefined,
       })
       setAuthToken(result.token)
       state.user = result.user
+      state.authDraft = emptyAuthDraft()
       if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
-      toast('ok', 'Business account created')
+      toast('ok', 'Shop created - connect WhatsApp next')
       state.section = 'inbox'
       await refreshAll()
-    } catch (err) {
-      toast('err', err instanceof Error ? err.message : 'Register failed')
-      render()
-    }
-  })
-  document.getElementById('auth-bootstrap')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault()
-    const fd = new FormData(ev.target as HTMLFormElement)
-    try {
-      const result = await api.bootstrapSuperadmin({
-        email: String(fd.get('email') || ''),
-        password: String(fd.get('password') || ''),
-        name: String(fd.get('name') || ''),
-      })
+    },
+    onBootstrap: async (payload) => {
+      const result = await api.bootstrapSuperadmin(payload)
       setAuthToken(result.token)
       state.user = result.user
-      toast('ok', 'Superadmin created')
+      state.authDraft = emptyAuthDraft()
+      toast('ok', 'Superadmin ready')
+      state.section = 'overview'
       await refreshAll()
-    } catch (err) {
-      toast('err', err instanceof Error ? err.message : 'Bootstrap failed')
-      render()
-    }
+    },
   })
 }
 
