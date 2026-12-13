@@ -1602,6 +1602,8 @@ async function maybeCompleteOauth(opts: { allowDiscover?: boolean } = {}) {
       code: pending.code,
       phoneNumberId: pending.phoneNumberId || undefined,
       wabaId: pending.wabaId || undefined,
+      // Must match the OAuth dialog redirect_uri (FB.login uses this page origin).
+      redirectUri: `${window.location.origin}/`,
     })
     state.oauthPending = null
     toast('ok', 'WhatsApp connected')
