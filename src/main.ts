@@ -91,6 +91,8 @@ const state = {
     code: string | null
     wabaId: string | null
     phoneNumberId: string | null
+    /** Exact redirect_uri from the Facebook OAuth dialog (required for 36008 match). */
+    redirectUri: string | null
     completing?: boolean
   } | null,
   branches: emptyBranchesState() as BranchesState,
@@ -671,7 +673,7 @@ function renderPlayground() {
         <button class="btn" type="button" data-action="verify-meta">Verify App ID + Secret with Meta</button>
         <button class="btn" type="button" data-action="use-api-origin">Use API origin from VITE_API_BASE</button>
       </div>
-      <p class="muted small span-2">Use <strong>Verify</strong> before Connect. If verify fails, re-copy App Secret from Meta → Save. If verify passes but Connect still fails, recreate the WhatsApp Embedded Signup config_id from template.</p>
+      <p class="muted small span-2">Use <strong>Verify</strong> before Connect. If Verify is OK but Connect still fails with redirect_uri: recreate config from <strong>Facebook Login for Business → Configurations → Create from template → WhatsApp Embedded Signup</strong> (or WhatsApp → Configuration → Login configurations). Paste only the new numeric ID. Also add <code>yetiwize.com</code> and <code>https://yetiwize.com/</code> under Allowed Domains / Valid OAuth Redirect URIs.</p>
     </form>
   </div>
   <div class="card" style="margin-top:1rem">
@@ -1546,12 +1548,14 @@ async function refreshAll() {
 function ensureFacebookSdk() {
   const appId = state.config?.metaAppId || state.config?.facebookSdkAppId
   if (!appId) return
+  const graphVersion = state.config?.apiVersion || 'v22.0'
   window.fbAsyncInit = () => {
     window.FB?.init({
       appId,
+      cookie: true,
       autoLogAppEvents: true,
       xfbml: true,
-      version: state.config?.apiVersion || 'v21.0',
+      version: graphVersion,
     })
     state.fbReady = true
   }
@@ -1559,9 +1563,10 @@ function ensureFacebookSdk() {
     if (window.FB) {
       window.FB.init({
         appId,
+        cookie: true,
         autoLogAppEvents: true,
         xfbml: true,
-        version: state.config?.apiVersion || 'v21.0',
+        version: graphVersion,
       })
       state.fbReady = true
     }
@@ -1630,6 +1635,7 @@ async function maybeCompleteOauth(opts: { allowDiscover?: boolean } = {}) {
       code: pending.code,
       phoneNumberId: pending.phoneNumberId || undefined,
       wabaId: pending.wabaId || undefined,
+      redirectUri: pending.redirectUri || `${window.location.origin}/`,
     })
     state.oauthPending = null
     toast('ok', 'WhatsApp connected')
@@ -1667,6 +1673,39 @@ async function connectBranchWhatsApp(branchId: string) {
   }
 }
 
+/**
+ * FB.login opens a dialog whose redirect_uri is baked into the one-time code.
+ * Capture that exact value so token exchange can match (fixes Meta error 36008).
+ */
+function beginCaptureFacebookDialogRedirectUri() {
+  const originalOpen = window.open.bind(window)
+  let captured: string | null = null
+  window.open = ((url?: string | URL, ...rest: unknown[]) => {
+    try {
+      const href = String(url || '')
+      if (/facebook\.com|fb\.com/i.test(href)) {
+        const parsed = new URL(href)
+        const dialogRedirect = parsed.searchParams.get('redirect_uri')
+        const fallback = parsed.searchParams.get('fallback_redirect_uri')
+        // Prefer the dialog redirect_uri Meta binds to the code (often xd_arbiter).
+        // Fall back to the page origin Meta lists as fallback_redirect_uri.
+        captured = dialogRedirect || fallback || captured
+        if (captured && state.oauthPending) {
+          state.oauthPending.redirectUri = captured
+        }
+        console.info('[oauth] FB dialog redirect_uri=', dialogRedirect, 'fallback=', fallback)
+      }
+    } catch {
+      // ignore parse errors
+    }
+    return originalOpen(url as string | undefined, ...(rest as [string?, string?]))
+  }) as typeof window.open
+  return () => {
+    window.open = originalOpen
+    return captured
+  }
+}
+
 async function startEmbeddedSignup(businessId: string, branchId: string | null = null) {
   if (!businessId) return
   const cfg = state.config
@@ -1692,23 +1731,31 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
     toast('info', 'Loading Facebook SDK… try again in a second')
     return
   }
+  const pageOriginRedirect = `${window.location.origin}/`
   state.oauthPending = {
     businessId,
     branchId,
     code: null,
     wabaId: null,
     phoneNumberId: null,
+    redirectUri: pageOriginRedirect,
     completing: false,
   }
+  const stopCapture = beginCaptureFacebookDialogRedirectUri()
   window.FB.login(
     (response) => {
+      const captured = stopCapture()
       const code = response?.authResponse?.code
       if (!code) {
         toast('err', 'Embedded Signup cancelled or no code returned')
         state.oauthPending = null
         return
       }
-      if (state.oauthPending) state.oauthPending.code = code
+      if (state.oauthPending) {
+        state.oauthPending.code = code
+        // Prefer exact dialog redirect_uri; else page origin (must be in Valid OAuth Redirect URIs).
+        state.oauthPending.redirectUri = captured || state.oauthPending.redirectUri || pageOriginRedirect
+      }
       toast('info', 'Got OAuth code - finishing connect…')
       // Exchange ASAP (code TTL ~5 min). Server discovers WABA/phone if postMessage ids are late.
       void maybeCompleteOauth({ allowDiscover: true })
@@ -1717,9 +1764,11 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
       config_id: configId,
       response_type: 'code',
       override_default_response_type: true,
-      // Official Embedded Signup v4 extras (no sessionInfoVersion / featureType).
+      // Working Embedded Signup extras used by current Cloud API integrations.
       extras: {
         setup: {},
+        featureType: '',
+        sessionInfoVersion: '3',
       },
     },
   )
