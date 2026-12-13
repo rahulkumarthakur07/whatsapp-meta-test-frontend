@@ -508,6 +508,20 @@ function bindAuth() {
       state.section = 'overview'
       await refreshAll()
     },
+    onDevLogin: async (role) => {
+      const result = await api.devLogin(role)
+      setAuthToken(result.token)
+      state.user = result.user
+      state.authDraft = emptyAuthDraft()
+      if (result.user.businessId) {
+        state.inbox.labBusinessId = result.user.businessId
+        state.ownerDash.businessId = result.user.businessId
+        state.branches.businessId = result.user.businessId
+      }
+      toast('ok', result.note || `Signed in as ${result.user.role}`)
+      state.section = result.user.role === 'SUPERADMIN' ? 'overview' : 'home'
+      await refreshAll()
+    },
   })
 }
 

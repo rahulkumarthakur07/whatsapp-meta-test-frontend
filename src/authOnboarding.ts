@@ -139,6 +139,14 @@ export function renderAuthOnboarding(mode: AuthMode, draft: AuthDraft) {
       </label>
       ${passwordField(draft)}
       <button class="btn primary ob-submit" type="submit">Sign in</button>
+      <div class="ob-dev-box">
+        <p class="ob-dev-label">Testing shortcuts</p>
+        <div class="ob-dev-actions">
+          <button class="btn ghost" type="button" data-dev-login="admin">Login as admin</button>
+          <button class="btn wa" type="button" data-dev-login="business">Login as business</button>
+        </div>
+        <p class="muted small">No password. Uses / creates lab test accounts.</p>
+      </div>
       <p class="ob-switch">New here?
         <button type="button" class="ob-link" data-auth-mode="register">Start business onboarding</button>
       </p>
@@ -250,6 +258,7 @@ export function bindAuthOnboarding(
       city?: string
     }) => Promise<void>
     onBootstrap: (payload: { name: string; email: string; password: string }) => Promise<void>
+    onDevLogin: (role: 'admin' | 'business') => Promise<void>
   },
 ) {
   const readFields = (form: HTMLFormElement) => {
@@ -341,6 +350,23 @@ export function bindAuthOnboarding(
       helpers.toast('err', err instanceof Error ? err.message : 'Login failed')
       helpers.render()
     }
+  })
+
+  document.querySelectorAll<HTMLButtonElement>('[data-dev-login]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const role = btn.dataset.devLogin === 'admin' ? 'admin' : 'business'
+      const buttons = document.querySelectorAll<HTMLButtonElement>('[data-dev-login]')
+      buttons.forEach((b) => {
+        b.disabled = true
+      })
+      btn.textContent = role === 'admin' ? 'Signing in as admin…' : 'Signing in as business…'
+      try {
+        await helpers.onDevLogin(role)
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Dev login failed')
+        helpers.render()
+      }
+    })
   })
 
   document.getElementById('auth-register')?.addEventListener('submit', async (ev) => {

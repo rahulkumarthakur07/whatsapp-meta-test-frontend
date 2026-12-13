@@ -306,6 +306,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  devLoginStatus: () =>
+    request<{ ok: boolean; enabled: boolean }>('/api/v1/auth/dev-login-status'),
+  devLogin: (role: 'admin' | 'business') =>
+    request<{ ok: boolean; token: string; user: LabAuthUser; note?: string }>('/api/v1/auth/dev-login', {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    }),
   me: () => request<{ ok: boolean; user: LabAuthUser }>('/api/v1/auth/me'),
   listUsers: () => request<{ ok: boolean; users: LabAuthUser[] }>('/api/v1/auth/users'),
 

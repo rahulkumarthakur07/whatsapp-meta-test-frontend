@@ -4256,3 +4256,40 @@ select {
     max-width: 7.5rem;
   }
 }
+
+/* Testing one-click login */
+.ob-dev-box {
+  margin-top: 0.85rem;
+  padding: 0.85rem;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.ob-dev-label {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(232, 246, 242, 0.55);
+  font-weight: 650;
+}
+
+.ob-dev-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.ob-dev-actions .btn {
+  justify-content: center;
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .ob-dev-actions {
+    grid-template-columns: 1fr;
+  }
+}
