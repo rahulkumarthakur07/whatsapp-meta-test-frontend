@@ -9,10 +9,18 @@ import {
   type SafeConfig,
   type StoredEvent,
 } from './api'
+import {
+  bindInbox,
+  emptyInboxState,
+  loadInbox,
+  renderInbox,
+  type InboxState,
+} from './inboxPanel'
 
 type Section =
   | 'overview'
   | 'businesses'
+  | 'inbox'
   | 'playground'
   | 'ai'
   | 'chat'
@@ -58,6 +66,7 @@ const state = {
   sendText: '',
   sendTo: '',
   chatComposer: '',
+  inbox: emptyInboxState() as InboxState,
 }
 
 let toastSeq = 1
@@ -140,10 +149,11 @@ function shell(content: string) {
       </div>
       <nav class="nav">
         ${navButton('overview', 'Overview')}
-        ${navButton('businesses', 'Businesses')}
+        ${navButton('businesses', 'Businesses (legacy)')}
+        ${navButton('inbox', 'Inbox + tenants')}
         ${navButton('playground', 'Playground')}
         ${navButton('ai', 'AI (Inworld)')}
-        ${navButton('chat', 'Chat')}
+        ${navButton('chat', 'Chat (legacy)')}
         ${navButton('events', 'Events')}
         ${navButton('aiActivity', 'AI activity')}
       </nav>
@@ -177,7 +187,9 @@ function sectionTitle(section: Section) {
     case 'overview':
       return 'Overview'
     case 'businesses':
-      return 'Businesses'
+      return 'Businesses (legacy JSON)'
+    case 'inbox':
+      return 'Shared inbox'
     case 'playground':
       return 'Playground settings'
     case 'ai':
@@ -198,7 +210,9 @@ function sectionSubtitle(section: Section) {
     case 'overview':
       return 'Shared webhook + one connection per shop'
     case 'businesses':
-      return 'Create shops and connect WhatsApp via Embedded Signup'
+      return 'Legacy JSON store (still works for lab_local AI)'
+    case 'inbox':
+      return 'Prisma multi-tenant inbox · branch phones · encrypted tokens'
     case 'playground':
       return 'Meta App ID, Embedded Signup config, public callback URL'
     case 'ai':
@@ -224,6 +238,9 @@ function render() {
       break
     case 'businesses':
       body = renderBusinesses()
+      break
+    case 'inbox':
+      body = renderInbox(state.inbox)
       break
     case 'playground':
       body = renderPlayground()
@@ -738,6 +755,10 @@ function bindSection() {
     })
   }
 
+  if (state.section === 'inbox') {
+    bindInbox(state.inbox, { toast, render })
+  }
+
   if (state.section === 'businesses') {
     document.getElementById('create-business')?.addEventListener('submit', async (ev) => {
       ev.preventDefault()
@@ -1068,6 +1089,14 @@ async function refreshSectionData() {
   if (state.section === 'chat') {
     await loadConversations()
     await loadMemory()
+    render()
+  }
+  if (state.section === 'inbox') {
+    try {
+      await loadInbox(state.inbox)
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Inbox load failed')
+    }
     render()
   }
   if (state.section === 'aiActivity') {

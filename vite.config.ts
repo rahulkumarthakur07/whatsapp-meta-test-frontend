@@ -20,6 +20,11 @@ export default defineConfig({
         target: backend,
         changeOrigin: true,
       },
+      '/socket.io': {
+        target: backend,
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 })

@@ -245,6 +245,87 @@ export const api = {
     request<{ ok: boolean; activities: AiActivityEntry[] }>(`/api/ai-activity?limit=${limit}`),
   clearAiActivity: () =>
     request<{ ok: boolean }>('/api/ai-activity', { method: 'DELETE' }),
+
+  // Multi-tenant Prisma inbox (/api/v1) — does not touch Slotani apps
+  v1Health: () => request<{ ok: boolean; mode?: string; queue?: string }>('/api/v1/health'),
+  v1ListBusinesses: () =>
+    request<{
+      ok: boolean
+      businesses: Array<{
+        id: string
+        name: string
+        slug: string
+        branches: Array<{ id: string; name: string; city?: string | null }>
+        integrations?: unknown[]
+      }>
+    }>('/api/v1/lab/businesses'),
+  v1CreateBusiness: (body: { name: string; mainBranchName?: string; city?: string }) =>
+    request<{ ok: boolean; business: { id: string; name: string; branches: Array<{ id: string; name: string }> } }>(
+      '/api/v1/lab/businesses',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  v1CreateBranch: (businessId: string, body: { name: string; city?: string }) =>
+    request<{ ok: boolean; branch: { id: string; name: string } }>(
+      `/api/v1/lab/businesses/${businessId}/branches`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  v1ConnectWhatsApp: (body: Record<string, unknown>) =>
+    request<{ ok: boolean; integration?: unknown; error?: string }>(
+      '/api/v1/integrations/whatsapp/connect',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  v1IntegrationStatus: (businessId: string) =>
+    request<{ ok: boolean; connectedCount: number; phoneCount: number; integrations: unknown[] }>(
+      `/api/v1/integrations/whatsapp/status?businessId=${encodeURIComponent(businessId)}`,
+    ),
+  v1PhoneNumbers: (businessId: string) =>
+    request<{ ok: boolean; phoneNumbers: Array<Record<string, unknown>> }>(
+      `/api/v1/integrations/whatsapp/phone-numbers?businessId=${encodeURIComponent(businessId)}`,
+    ),
+  v1AssignBranch: (phoneId: string, businessId: string, branchId: string | null) =>
+    request<{ ok: boolean }>(`/api/v1/integrations/whatsapp/phone-numbers/${phoneId}/assign-branch`, {
+      method: 'POST',
+      body: JSON.stringify({ businessId, branchId }),
+    }),
+  v1Conversations: (businessId: string, query: Record<string, string> = {}) => {
+    const qs = new URLSearchParams({ businessId, ...query })
+    return request<{ ok: boolean; conversations: Array<Record<string, unknown>> }>(
+      `/api/v1/whatsapp/conversations?${qs}`,
+    )
+  },
+  v1Messages: (conversationId: string, businessId: string) =>
+    request<{ ok: boolean; messages: Array<Record<string, unknown>> }>(
+      `/api/v1/whatsapp/conversations/${conversationId}/messages?businessId=${encodeURIComponent(businessId)}&markRead=1`,
+    ),
+  v1SendMessage: (
+    conversationId: string,
+    body: {
+      businessId: string
+      text?: string
+      isInternalNote?: boolean
+      templateName?: string
+    },
+  ) =>
+    request<{ ok: boolean; message?: unknown; error?: string }>(
+      `/api/v1/whatsapp/conversations/${conversationId}/messages`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  v1AssignConversation: (
+    conversationId: string,
+    body: { businessId: string; assignedUserId: string | null },
+  ) =>
+    request<{ ok: boolean }>(`/api/v1/whatsapp/conversations/${conversationId}/assign`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  v1SetConversationStatus: (
+    conversationId: string,
+    body: { businessId: string; status: string },
+  ) =>
+    request<{ ok: boolean }>(`/api/v1/whatsapp/conversations/${conversationId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
 }
 
 export function openEventStream(onMessage: (data: unknown) => void): () => void {
