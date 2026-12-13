@@ -116,6 +116,22 @@ function escapeHtml(value: unknown) {
     .replace(/"/g, '&quot;')
 }
 
+/** Meta wants only the numeric Configuration ID (not the full onboard URL). */
+function normalizeEmbeddedSignupConfigId(raw: string): string {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  try {
+    if (value.includes('config_id=')) {
+      const fromQuery = new URL(value, 'https://business.facebook.com').searchParams.get('config_id')
+      if (fromQuery && /^\d+$/.test(fromQuery)) return fromQuery
+    }
+  } catch {
+    // not a URL
+  }
+  const match = value.match(/config_id=(\d+)/i) || value.match(/^(\d+)$/)
+  return match ? match[1] : value
+}
+
 function toast(kind: Toast['kind'], text: string) {
   const id = toastSeq++
   state.toasts = [...state.toasts.slice(-4), { id, kind, text }]
@@ -636,8 +652,9 @@ function renderPlayground() {
         <input name="metaAppId" value="${escapeHtml(pg?.metaAppId || cfg?.metaAppId || '')}" placeholder="From Meta Developer → App settings" />
       </label>
       <label>Embedded Signup config ID
-        <input name="embeddedSignupConfigId" value="${escapeHtml(pg?.embeddedSignupConfigId || cfg?.embeddedSignupConfigId || '')}" placeholder="WhatsApp → Embedded Signup → Configuration ID" />
+        <input name="embeddedSignupConfigId" value="${escapeHtml(normalizeEmbeddedSignupConfigId(pg?.embeddedSignupConfigId || cfg?.embeddedSignupConfigId || ''))}" placeholder="Only the number, e.g. 1351089370448613" />
       </label>
+      <p class="muted small span-2">Paste only the Configuration ID number. If you paste a full Facebook onboard URL, we extract <code>config_id</code> automatically.</p>
       <label class="span-2">Meta App Secret ${cfg?.hasMetaAppSecret ? '<span class="pill">saved</span>' : ''}
         <input name="metaAppSecret" type="password" autocomplete="off" placeholder="${cfg?.hasMetaAppSecret ? '•••• (leave blank to keep)' : 'App secret'}" />
       </label>
@@ -655,9 +672,9 @@ function renderPlayground() {
   </div>
   <div class="card" style="margin-top:1rem">
     <h2>Webhook (Meta dashboard)</h2>
-    ${copyRow('Callback URL', cfg?.callbackUrl || '', 'WhatsApp → Configuration → Callback URL')}
+    ${copyRow('Callback URL', cfg?.callbackUrl || '', 'WhatsApp → Configuration → Callback URL (use API host, not yetiwize.com)')}
     ${copyRow('Verify token', cfg?.verifyToken || '')}
-    <p class="muted small">Subscribe fields: messages, message_status (or message echoes). One callback serves every connected business.</p>
+    <p class="muted small">Webhook must point at your backend (<code>whatsapp-meta-api.onrender.com</code>), not the frontend. Subscribe: messages, message_status.</p>
   </div>
   `
 }
@@ -1022,6 +1039,18 @@ function bindSection() {
       connectWhatsApp: async (branchId) => {
         await connectBranchWhatsApp(branchId)
       },
+      disconnectWhatsApp: async (phoneId) => {
+        const businessId = state.branches.businessId || state.user?.businessId || ''
+        if (!businessId || !phoneId) return
+        try {
+          await api.v1DisconnectPhone(phoneId, businessId)
+          toast('ok', 'WhatsApp disconnected')
+          await loadBranches(state.branches, state.inbox)
+        } catch (err) {
+          toast('err', err instanceof Error ? err.message : 'Disconnect failed')
+          throw err
+        }
+      },
     })
   }
 
@@ -1153,7 +1182,9 @@ function bindSection() {
         const result = await api.savePlaygroundSettings({
           metaAppId: String(fd.get('metaAppId') || ''),
           metaAppSecret: String(fd.get('metaAppSecret') || ''),
-          embeddedSignupConfigId: String(fd.get('embeddedSignupConfigId') || ''),
+          embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(
+            String(fd.get('embeddedSignupConfigId') || ''),
+          ),
           publicBaseUrl: String(fd.get('publicBaseUrl') || ''),
           notes: String(fd.get('notes') || ''),
         })
@@ -1427,13 +1458,21 @@ async function refreshAll() {
       return
     }
     ensureAllowedSection()
-    const [health, config, events] = await Promise.all([
+    const [health, config, events, esConfig] = await Promise.all([
       api.health().catch(() => ({ ok: false })),
       api.getConfig().catch(() => null),
       api.events(120).catch(() => ({ events: [] as StoredEvent[] })),
+      api.v1EmbeddedSignupConfig().catch(() => null),
     ])
     state.healthOk = Boolean(health.ok)
     if (config) applyConfig(config)
+    if (esConfig && state.config) {
+      state.config.metaAppId = esConfig.metaAppId || state.config.metaAppId
+      state.config.embeddedSignupConfigId =
+        esConfig.embeddedSignupConfigId || state.config.embeddedSignupConfigId
+      state.config.hasMetaAppSecret = Boolean(esConfig.hasMetaAppSecret)
+      state.config.facebookSdkAppId = esConfig.metaAppId || state.config.facebookSdkAppId
+    }
     state.events = events.events || []
     if (state.section === 'chat') {
       await loadConversations()
@@ -1538,14 +1577,14 @@ function listenEmbeddedSignupMessages() {
 
 async function maybeCompleteOauth() {
   const pending = state.oauthPending
-  if (!pending?.businessId || !pending.code || !pending.phoneNumberId) return
+  if (!pending?.businessId || !pending.code || !pending.phoneNumberId || !pending.wabaId) return
   try {
     await api.v1ConnectWhatsApp({
       businessId: pending.businessId,
       branchId: pending.branchId,
       code: pending.code,
       phoneNumberId: pending.phoneNumberId,
-      wabaId: pending.wabaId || undefined,
+      wabaId: pending.wabaId,
     })
     state.oauthPending = null
     toast('ok', 'WhatsApp connected')
@@ -1585,7 +1624,8 @@ async function connectBranchWhatsApp(branchId: string) {
 async function startEmbeddedSignup(businessId: string, branchId: string | null = null) {
   if (!businessId) return
   const cfg = state.config
-  if (!cfg?.metaAppId || !cfg.embeddedSignupConfigId) {
+  const configId = normalizeEmbeddedSignupConfigId(cfg?.embeddedSignupConfigId || '')
+  if (!cfg?.metaAppId || !configId) {
     toast('err', 'Set Meta App ID + Embedded Signup config ID in Playground first')
     if (isSuperAdmin()) {
       state.section = 'playground'
@@ -1634,13 +1674,14 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
       void maybeCompleteOauth()
     },
     {
-      config_id: cfg.embeddedSignupConfigId,
+      config_id: configId,
       response_type: 'code',
       override_default_response_type: true,
       extras: {
         setup: {},
         featureType: '',
         sessionInfoVersion: '3',
+        version: 'v3',
       },
     },
   )

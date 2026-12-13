@@ -114,9 +114,17 @@ export function renderBranches(
           <button class="btn primary" type="button" data-br-enter="${esc(br.id)}">Open inbox</button>
           ${
             connected
-              ? `<button class="btn ghost" type="button" data-br-enter="${esc(br.id)}">View chats</button>`
+              ? `<button class="btn ghost danger" type="button" data-br-disconnect="${esc(phone?.id || '')}" ${state.connectingBranchId === br.id ? 'disabled' : ''}>
+                  ${state.connectingBranchId === br.id ? 'Working…' : 'Disconnect'}
+                </button>`
               : `<button class="btn wa" type="button" data-br-connect="${esc(br.id)}" ${state.connectingBranchId === br.id ? 'disabled' : ''}>
-                  ${state.connectingBranchId === br.id ? 'Connecting…' : opts.metaReady ? 'Connect WhatsApp' : 'Connect WhatsApp'}
+                  ${
+                    state.connectingBranchId === br.id
+                      ? 'Connecting…'
+                      : opts.metaReady
+                        ? 'Connect WhatsApp'
+                        : 'Connect (lab demo)'
+                  }
                 </button>`
           }
         </div>
@@ -130,7 +138,11 @@ export function renderBranches(
       <div>
         <p class="od-kicker">Branches</p>
         <h2>${esc(state.businessName)}</h2>
-        <p class="od-sub">Tap a branch to work in that location. Connect WhatsApp with one button.</p>
+        <p class="od-sub">${
+          opts.metaReady
+            ? 'One click opens Meta signup. No pasting of WABA id, phone id, or token.'
+            : 'Meta Embedded Signup is not configured yet. Lab demo connect works without Meta.'
+        }</p>
       </div>
       <div class="od-hero-stats">
         <div class="od-stat"><span>Branches</span><strong>${state.branches.length}</strong></div>
@@ -169,6 +181,7 @@ export function bindBranches(
     render: () => void
     enterBranch: (branchId: string) => void
     connectWhatsApp: (branchId: string) => Promise<void>
+    disconnectWhatsApp: (phoneId: string) => Promise<void>
   },
 ) {
   document.getElementById('br-create')?.addEventListener('submit', async (ev) => {
@@ -202,6 +215,22 @@ export function bindBranches(
       helpers.render()
       try {
         await helpers.connectWhatsApp(branchId)
+      } finally {
+        state.connectingBranchId = ''
+        helpers.render()
+      }
+    })
+  })
+
+  document.querySelectorAll<HTMLButtonElement>('[data-br-disconnect]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const phoneId = btn.dataset.brDisconnect || ''
+      if (!phoneId) return
+      if (!window.confirm('Disconnect WhatsApp for this branch?')) return
+      state.connectingBranchId = phoneId
+      helpers.render()
+      try {
+        await helpers.disconnectWhatsApp(phoneId)
       } finally {
         state.connectingBranchId = ''
         helpers.render()

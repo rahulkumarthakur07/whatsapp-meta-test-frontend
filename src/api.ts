@@ -371,6 +371,15 @@ export const api = {
       '/api/v1/integrations/whatsapp/connect',
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  v1EmbeddedSignupConfig: () =>
+    request<{
+      ok: boolean
+      configured: boolean
+      metaAppId: string
+      embeddedSignupConfigId: string
+      graphApiVersion: string
+      hasMetaAppSecret: boolean
+    }>('/api/v1/integrations/whatsapp/embedded-signup-config'),
   v1IntegrationStatus: (businessId: string) =>
     request<{ ok: boolean; connectedCount: number; phoneCount: number; integrations: unknown[] }>(
       `/api/v1/integrations/whatsapp/status?businessId=${encodeURIComponent(businessId)}`,
@@ -379,6 +388,11 @@ export const api = {
     request<{ ok: boolean; phoneNumbers: Array<Record<string, unknown>> }>(
       `/api/v1/integrations/whatsapp/phone-numbers?businessId=${encodeURIComponent(businessId)}`,
     ),
+  v1DisconnectPhone: (phoneId: string, businessId: string) =>
+    request<{ ok: boolean }>(`/api/v1/integrations/whatsapp/phone-numbers/${phoneId}/disconnect`, {
+      method: 'POST',
+      body: JSON.stringify({ businessId }),
+    }),
   v1AssignBranch: (phoneId: string, businessId: string, branchId: string | null) =>
     request<{ ok: boolean }>(`/api/v1/integrations/whatsapp/phone-numbers/${phoneId}/assign-branch`, {
       method: 'POST',
