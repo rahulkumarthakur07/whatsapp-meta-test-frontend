@@ -1546,6 +1546,7 @@ function ensureFacebookSdk() {
   script.id = 'facebook-jssdk'
   script.async = true
   script.defer = true
+  script.crossOrigin = 'anonymous'
   script.src = 'https://connect.facebook.net/en_US/sdk.js'
   document.body.appendChild(script)
 }
@@ -1602,8 +1603,6 @@ async function maybeCompleteOauth(opts: { allowDiscover?: boolean } = {}) {
       code: pending.code,
       phoneNumberId: pending.phoneNumberId || undefined,
       wabaId: pending.wabaId || undefined,
-      // Must match the OAuth dialog redirect_uri (FB.login uses this page origin).
-      redirectUri: `${window.location.origin}/`,
     })
     state.oauthPending = null
     toast('ok', 'WhatsApp connected')
@@ -1684,21 +1683,16 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
       }
       if (state.oauthPending) state.oauthPending.code = code
       toast('info', 'Got OAuth code - finishing connect…')
-      // Wait briefly for WA_EMBEDDED_SIGNUP postMessage; then connect (server can discover ids).
-      // OAuth code is single-use — only one connect call.
-      window.setTimeout(() => {
-        if (state.oauthPending?.code && !state.oauthPending.completing) {
-          void maybeCompleteOauth({ allowDiscover: true })
-        }
-      }, 2000)
+      // Exchange ASAP (code TTL ~5 min). Server discovers WABA/phone if postMessage ids are late.
+      void maybeCompleteOauth({ allowDiscover: true })
     },
     {
       config_id: configId,
       response_type: 'code',
       override_default_response_type: true,
+      // Official Embedded Signup v4 extras (no sessionInfoVersion / featureType).
       extras: {
         setup: {},
-        sessionInfoVersion: '3',
       },
     },
   )
