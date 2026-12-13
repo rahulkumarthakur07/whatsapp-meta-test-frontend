@@ -20,6 +20,14 @@ import {
   type InboxState,
 } from './inboxPanel'
 import {
+  bindBranches,
+  emptyBranchesState,
+  loadBranches,
+  quickLabConnect,
+  renderBranches,
+  type BranchesState,
+} from './branchesPanel'
+import {
   bindAuthOnboarding,
   emptyAuthDraft,
   renderAuthOnboarding,
@@ -38,6 +46,7 @@ import {
 type Section =
   | 'overview'
   | 'home'
+  | 'branches'
   | 'businesses'
   | 'inbox'
   | 'users'
@@ -78,10 +87,12 @@ const state = {
   navOpen: false,
   oauthPending: null as {
     businessId: string
+    branchId: string | null
     code: string | null
     wabaId: string | null
     phoneNumberId: string | null
   } | null,
+  branches: emptyBranchesState() as BranchesState,
   fbReady: false,
   sendText: '',
   sendTo: '',
@@ -183,7 +194,7 @@ function allowedSections(): Section[] {
     ]
   }
   // Business owner / staff: focused product surface only
-  return ['home', 'inbox', 'chat', 'aiActivity']
+  return ['home', 'branches', 'inbox', 'aiActivity']
 }
 
 function navButton(id: Section, label: string) {
@@ -193,8 +204,8 @@ function navButton(id: Section, label: string) {
 function ownerNavHtml() {
   return `
     ${navButton('home', 'Dashboard')}
+    ${navButton('branches', 'Branches')}
     ${navButton('inbox', 'Inbox')}
-    ${navButton('chat', 'Chat')}
     ${navButton('aiActivity', 'AI activity')}
   `
 }
@@ -219,7 +230,13 @@ function renderAuthScreen() {
 
 function shell(content: string) {
   const user = state.user
-  const contentClass = state.section === 'home' || state.section === 'overview' ? 'content od-content' : 'content'
+  const contentClass =
+    state.section === 'home' ||
+    state.section === 'overview' ||
+    state.section === 'branches' ||
+    state.section === 'inbox'
+      ? 'content od-content'
+      : 'content'
   return `
   <div class="shell ${isBusinessRole() ? 'shell-owner' : 'shell-admin'}">
     <aside class="sidebar${state.navOpen ? ' open' : ''}">
@@ -262,6 +279,8 @@ function sectionTitle(section: Section) {
       return 'Admin overview'
     case 'home':
       return 'Your dashboard'
+    case 'branches':
+      return 'Branches'
     case 'businesses':
       return 'Businesses (legacy JSON)'
     case 'inbox':
@@ -288,13 +307,15 @@ function sectionSubtitle(section: Section) {
     case 'overview':
       return 'Full platform control for Superadmin'
     case 'home':
-      return 'WhatsApp, prompt, reply modes - your shop only'
+      return 'Prompt, reply modes, and shortcuts'
+    case 'branches':
+      return 'Add locations, connect WhatsApp, open a branch inbox'
     case 'businesses':
       return 'Legacy JSON store (admin lab tools)'
     case 'inbox':
       return isSuperAdmin()
         ? 'Every tenant conversation'
-        : 'Customer chats for your business'
+        : 'Customer chats - simple and clean'
     case 'users':
       return 'Owners and staff'
     case 'playground':
@@ -371,11 +392,21 @@ function render() {
     case 'home':
       body = renderOwnerHome(state.ownerDash)
       break
+    case 'branches':
+      body = renderBranches(state.branches, {
+        activeBranchId: state.inbox.branchFilter,
+        metaReady: Boolean(
+          state.config?.metaAppId &&
+            state.config?.embeddedSignupConfigId &&
+            state.config?.hasMetaAppSecret,
+        ),
+      })
+      break
     case 'businesses':
       body = renderBusinesses()
       break
     case 'inbox':
-      body = renderInbox(state.inbox)
+      body = renderInbox(state.inbox, isSuperAdmin() ? 'admin' : 'owner')
       break
     case 'users':
       body = renderUsers()
@@ -420,6 +451,7 @@ function bindAuth() {
       if (result.user.businessId) {
         state.inbox.labBusinessId = result.user.businessId
         state.ownerDash.businessId = result.user.businessId
+        state.branches.businessId = result.user.businessId
       }
       toast('ok', `Signed in as ${result.user.role}`)
       state.section = result.user.role === 'SUPERADMIN' ? 'overview' : 'home'
@@ -436,6 +468,7 @@ function bindAuth() {
       if (result.user.businessId) {
         state.inbox.labBusinessId = result.user.businessId
         state.ownerDash.businessId = result.user.businessId
+        state.branches.businessId = result.user.businessId
       }
       toast('ok', 'Shop created - connect WhatsApp on your dashboard')
       state.section = 'home'
@@ -931,8 +964,30 @@ function bindSection() {
     })
   }
 
+  if (state.section === 'branches') {
+    bindBranches(state.branches, {
+      toast,
+      render: () => {
+        void (async () => {
+          await loadBranches(state.branches, state.inbox)
+          render()
+        })()
+      },
+      enterBranch: (branchId) => {
+        state.inbox.branchFilter = branchId
+        state.inbox.selectedConversationId = ''
+        state.section = 'inbox'
+        render()
+        void refreshSectionData()
+      },
+      connectWhatsApp: async (branchId) => {
+        await connectBranchWhatsApp(branchId)
+      },
+    })
+  }
+
   if (state.section === 'inbox') {
-    bindInbox(state.inbox, { toast, render })
+    bindInbox(state.inbox, { toast, render }, isSuperAdmin() ? 'admin' : 'owner')
   }
 
   if (state.section === 'businesses') {
@@ -1276,6 +1331,15 @@ async function refreshSectionData() {
     }
     render()
   }
+  if (state.section === 'branches') {
+    try {
+      if (state.user?.businessId) state.branches.businessId = state.user.businessId
+      await loadBranches(state.branches, state.inbox)
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Branches load failed')
+    }
+    render()
+  }
   if (state.section === 'inbox' || state.section === 'overview') {
     try {
       await loadInbox(state.inbox)
@@ -1339,6 +1403,10 @@ async function refreshAll() {
     if (state.section === 'home' || (state.section === 'overview' && isBusinessRole())) {
       if (state.user.businessId) state.ownerDash.businessId = state.user.businessId
       await loadOwnerDash(state.ownerDash).catch(() => {})
+    }
+    if (state.section === 'branches') {
+      if (state.user.businessId) state.branches.businessId = state.user.businessId
+      await loadBranches(state.branches, state.inbox).catch(() => {})
     }
     if (state.section === 'inbox' || state.section === 'overview') {
       await loadInbox(state.inbox).catch(() => {})
@@ -1433,34 +1501,65 @@ async function maybeCompleteOauth() {
   const pending = state.oauthPending
   if (!pending?.businessId || !pending.code || !pending.phoneNumberId) return
   try {
-    const result = await api.oauthConnect(pending.businessId, {
+    await api.v1ConnectWhatsApp({
+      businessId: pending.businessId,
+      branchId: pending.branchId,
       code: pending.code,
       phoneNumberId: pending.phoneNumberId,
       wabaId: pending.wabaId || undefined,
     })
-    applyConfig(result.config)
     state.oauthPending = null
-    toast('ok', result.note || 'WhatsApp connected')
-    state.section = 'businesses'
+    toast('ok', 'WhatsApp connected')
+    state.section = isBusinessRole() ? 'branches' : 'businesses'
+    if (isBusinessRole()) {
+      await loadBranches(state.branches, state.inbox).catch(() => {})
+    } else {
+      await refreshAll()
+    }
     render()
   } catch (err) {
     toast('err', err instanceof Error ? err.message : 'OAuth connect failed')
   }
 }
 
-async function startEmbeddedSignup(businessId: string) {
+async function connectBranchWhatsApp(branchId: string) {
+  const businessId = state.branches.businessId || state.user?.businessId || ''
+  if (!businessId || !branchId) return
+  const branch = state.branches.branches.find((b) => b.id === branchId)
+  const metaReady = Boolean(
+    state.config?.metaAppId && state.config?.embeddedSignupConfigId && state.config?.hasMetaAppSecret,
+  )
+  if (metaReady) {
+    await startEmbeddedSignup(businessId, branchId)
+    return
+  }
+  try {
+    await quickLabConnect(businessId, branchId, branch?.name || 'Branch')
+    toast('ok', `${branch?.name || 'Branch'} WhatsApp connected`)
+    await loadBranches(state.branches, state.inbox)
+  } catch (err) {
+    toast('err', err instanceof Error ? err.message : 'Connect failed')
+    throw err
+  }
+}
+
+async function startEmbeddedSignup(businessId: string, branchId: string | null = null) {
   if (!businessId) return
   const cfg = state.config
   if (!cfg?.metaAppId || !cfg.embeddedSignupConfigId) {
     toast('err', 'Set Meta App ID + Embedded Signup config ID in Playground first')
-    state.section = 'playground'
-    render()
+    if (isSuperAdmin()) {
+      state.section = 'playground'
+      render()
+    }
     return
   }
   if (!cfg.hasMetaAppSecret) {
     toast('err', 'Save Meta App Secret in Playground (needed to exchange the OAuth code)')
-    state.section = 'playground'
-    render()
+    if (isSuperAdmin()) {
+      state.section = 'playground'
+      render()
+    }
     return
   }
   ensureFacebookSdk()
@@ -1470,6 +1569,7 @@ async function startEmbeddedSignup(businessId: string) {
   }
   state.oauthPending = {
     businessId,
+    branchId,
     code: null,
     wabaId: null,
     phoneNumberId: null,

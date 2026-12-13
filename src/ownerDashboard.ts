@@ -126,35 +126,11 @@ export function renderOwnerHome(state: OwnerDashState) {
     <div class="od-grid">
       <section class="od-card">
         <div class="od-card-head">
-          <h3>Connect WhatsApp</h3>
-          <p class="muted small">Paste a Cloud API token for the lab, or use Meta Embedded Signup later.</p>
+          <h3>WhatsApp</h3>
+          <p class="muted small">Connect each branch with one button on the Branches page.</p>
         </div>
         <div class="od-phone-list">${phoneCards(s)}</div>
-        <form id="owner-connect" class="form-grid od-form">
-          <label>Branch
-            <select name="branchId">
-              <option value="">Business-level (central)</option>
-              ${(s.branches || [])
-                .map(
-                  (b) =>
-                    `<option value="${esc(b.id)}" ${b.id === state.connectBranchId ? 'selected' : ''}>${esc(b.name)}</option>`,
-                )
-                .join('')}
-            </select>
-          </label>
-          <label>WABA id
-            <input name="wabaId" value="${esc(state.connectWabaId)}" placeholder="WABA_…" required />
-          </label>
-          <label>Phone number id
-            <input name="phoneNumberId" value="${esc(state.connectPhoneId)}" placeholder="Meta phone_number_id" required />
-          </label>
-          <label>Access token
-            <input name="accessToken" value="${esc(state.connectToken)}" required />
-          </label>
-          <div class="span-2">
-            <button class="btn primary" type="submit">Save connection</button>
-          </div>
-        </form>
+        <button class="btn wa" type="button" data-nav="branches">Manage branches &amp; connect</button>
       </section>
 
       <section class="od-card">
@@ -182,13 +158,13 @@ export function renderOwnerHome(state: OwnerDashState) {
     </div>
 
     <section class="od-shortcuts">
+      <button class="od-shortcut" type="button" data-nav="branches">
+        <strong>Branches</strong>
+        <span>Locations + WhatsApp connect</span>
+      </button>
       <button class="od-shortcut" type="button" data-nav="inbox">
         <strong>Inbox</strong>
-        <span>Customer chats by branch</span>
-      </button>
-      <button class="od-shortcut" type="button" data-nav="chat">
-        <strong>Live chat</strong>
-        <span>Send and review threads</span>
+        <span>Customer chats</span>
       </button>
       <button class="od-shortcut" type="button" data-nav="aiActivity">
         <strong>AI activity</strong>
@@ -206,30 +182,6 @@ export function bindOwnerHome(
     goNav: (section: string) => void
   },
 ) {
-  document.getElementById('owner-connect')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault()
-    if (!state.businessId) return
-    const fd = new FormData(ev.target as HTMLFormElement)
-    state.connectBranchId = String(fd.get('branchId') || '')
-    state.connectWabaId = String(fd.get('wabaId') || '')
-    state.connectPhoneId = String(fd.get('phoneNumberId') || '')
-    state.connectToken = String(fd.get('accessToken') || '')
-    try {
-      await api.v1ConnectWhatsApp({
-        businessId: state.businessId,
-        accessToken: state.connectToken,
-        phoneNumberId: state.connectPhoneId,
-        wabaId: state.connectWabaId,
-        branchId: state.connectBranchId || null,
-      })
-      helpers.toast('ok', 'WhatsApp connected')
-      await loadOwnerDash(state)
-      helpers.render()
-    } catch (err) {
-      helpers.toast('err', err instanceof Error ? err.message : 'Connect failed')
-    }
-  })
-
   document.getElementById('owner-ai-settings')?.addEventListener('submit', async (ev) => {
     ev.preventDefault()
     if (!state.businessId) return
