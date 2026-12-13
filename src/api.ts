@@ -59,7 +59,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       err.status = 401
       throw err
     }
-    throw new Error((data as { error?: string })?.error || `HTTP ${response.status}`)
+    const errMsg = (data as { error?: string; hint?: string })?.error || `HTTP ${response.status}`
+    const hint = (data as { hint?: string })?.hint
+    throw new Error(hint ? `${errMsg}. ${hint}` : errMsg)
   }
   return data as T
 }

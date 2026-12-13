@@ -659,15 +659,16 @@ function renderPlayground() {
       <label class="span-2">Meta App Secret ${cfg?.hasMetaAppSecret ? '<span class="pill">saved</span>' : ''}
         <input name="metaAppSecret" type="password" autocomplete="off" placeholder="${cfg?.hasMetaAppSecret ? '•••• (leave blank to keep)' : 'App secret'}" />
       </label>
-      <label class="span-2">Public base URL (tunnel / Render)
-        <input name="publicBaseUrl" value="${escapeHtml(pg?.publicBaseUrl || cfg?.publicBaseUrl || '')}" placeholder="https://….trycloudflare.com" />
+      <label class="span-2">Public base URL (backend API only — for webhooks)
+        <input name="publicBaseUrl" value="${escapeHtml(pg?.publicBaseUrl || cfg?.publicBaseUrl || '')}" placeholder="https://whatsapp-meta-api.onrender.com" />
       </label>
+      <p class="muted small span-2">This must be your <strong>API</strong> host (Render), not yetiwize.com. Meta webhook callback = this URL + <code>/api/webhooks/whatsapp</code>.</p>
       <label class="span-2">Notes
         <textarea name="notes" rows="3">${escapeHtml(pg?.notes || '')}</textarea>
       </label>
       <div class="span-2 row gap">
         <button class="btn primary" type="submit">Save playground</button>
-        <button class="btn" type="button" data-action="use-window-origin">Use this browser origin</button>
+        <button class="btn" type="button" data-action="use-api-origin">Use API origin from VITE_API_BASE</button>
       </div>
     </form>
   </div>
@@ -1180,13 +1181,18 @@ function bindSection() {
       ev.preventDefault()
       const fd = new FormData(ev.target as HTMLFormElement)
       try {
+        const publicBaseUrl = String(fd.get('publicBaseUrl') || '').trim()
+        if (/yetiwize\.com/i.test(publicBaseUrl)) {
+          toast('err', 'Public base URL must be the Render API host, not yetiwize.com')
+          return
+        }
         const result = await api.savePlaygroundSettings({
           metaAppId: String(fd.get('metaAppId') || ''),
           metaAppSecret: String(fd.get('metaAppSecret') || ''),
           embeddedSignupConfigId: normalizeEmbeddedSignupConfigId(
             String(fd.get('embeddedSignupConfigId') || ''),
           ),
-          publicBaseUrl: String(fd.get('publicBaseUrl') || ''),
+          publicBaseUrl,
           notes: String(fd.get('notes') || ''),
         })
         applyConfig(result.config)
@@ -1197,10 +1203,19 @@ function bindSection() {
         toast('err', err instanceof Error ? err.message : 'Save failed')
       }
     })
-    document.querySelectorAll<HTMLElement>('[data-action="use-window-origin"]').forEach((el) => {
+    document.querySelectorAll<HTMLElement>('[data-action="use-api-origin"]').forEach((el) => {
       el.addEventListener('click', async () => {
         try {
-          const result = await api.setPublicBase(window.location.origin)
+          const apiOrigin = getApiOrigin()
+          if (!apiOrigin) {
+            toast('err', 'Set VITE_API_BASE to your Render API URL, or paste it in Public base URL and Save')
+            return
+          }
+          if (/yetiwize\.com/i.test(apiOrigin)) {
+            toast('err', 'API origin cannot be yetiwize.com — use the Render backend URL')
+            return
+          }
+          const result = await api.setPublicBase(apiOrigin)
           applyConfig(result.config)
           toast('ok', `Public base → ${result.publicBaseUrl}`)
           render()
@@ -1497,11 +1512,8 @@ async function refreshAll() {
     if (state.section === 'aiActivity' || state.section === 'ai') {
       await loadAiActivity()
     }
-    try {
-      await api.setPublicBase(window.location.origin)
-    } catch {
-      // optional
-    }
+    // Do NOT set public base from window.location — that is the frontend (yetiwize.com).
+    // Public base must stay as the backend API host for Meta webhooks.
   } catch (err) {
     state.healthOk = false
     const status = (err as { status?: number })?.status
