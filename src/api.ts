@@ -183,6 +183,22 @@ export const api = {
     request<{ ok: boolean; settings: SafeConfig['playground'] & Record<string, unknown> }>(
       '/api/playground/settings',
     ),
+  verifyMetaCredentials: () =>
+    request<{
+      ok: boolean
+      error?: string
+      hint?: string
+      appId?: string
+      secretLength?: number
+      secretTail?: string
+      secretSource?: string
+      hasDbSecret?: boolean
+      hasEnvSecret?: boolean
+      embeddedSignupConfigId?: string
+    }>('/api/playground/verify-meta', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   savePlaygroundSettings: (body: Record<string, unknown>) =>
     request<{ ok: boolean; settings: unknown; config: SafeConfig }>('/api/playground/settings', {
       method: 'POST',

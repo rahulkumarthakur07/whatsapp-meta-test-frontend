@@ -668,8 +668,10 @@ function renderPlayground() {
       </label>
       <div class="span-2 row gap">
         <button class="btn primary" type="submit">Save playground</button>
+        <button class="btn" type="button" data-action="verify-meta">Verify App ID + Secret with Meta</button>
         <button class="btn" type="button" data-action="use-api-origin">Use API origin from VITE_API_BASE</button>
       </div>
+      <p class="muted small span-2">Use <strong>Verify</strong> before Connect. If verify fails, re-copy App Secret from Meta → Save. If verify passes but Connect still fails, recreate the WhatsApp Embedded Signup config_id from template.</p>
     </form>
   </div>
   <div class="card" style="margin-top:1rem">
@@ -1221,6 +1223,19 @@ function bindSection() {
           render()
         } catch (err) {
           toast('err', err instanceof Error ? err.message : 'Failed')
+        }
+      })
+    })
+    document.querySelectorAll<HTMLElement>('[data-action="verify-meta"]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        try {
+          const result = await api.verifyMetaCredentials()
+          toast(
+            'ok',
+            `Meta credentials OK (app …${String(result.appId || '').slice(-4)}, secret …${result.secretTail || '?'}, source=${result.secretSource || '?'})`,
+          )
+        } catch (err) {
+          toast('err', err instanceof Error ? err.message : 'Meta credential check failed')
         }
       })
     })
