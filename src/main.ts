@@ -198,29 +198,41 @@ function allowedSections(): Section[] {
 }
 
 function navButton(id: Section, label: string) {
-  return `<button class="nav-btn${state.section === id ? ' active' : ''}" type="button" data-nav="${id}">${label}</button>`
+  return `<button class="nav-btn${state.section === id ? ' active' : ''}" type="button" data-nav="${id}" data-nav-id="${id}"><span class="nav-dot" aria-hidden="true"></span><span>${label}</span></button>`
 }
 
 function ownerNavHtml() {
   return `
-    ${navButton('home', 'Dashboard')}
-    ${navButton('branches', 'Branches')}
-    ${navButton('inbox', 'Inbox')}
-    ${navButton('aiActivity', 'AI activity')}
+    <div class="nav-group">
+      <p class="nav-label">Workspace</p>
+      ${navButton('home', 'Dashboard')}
+      ${navButton('branches', 'Branches')}
+      ${navButton('inbox', 'Inbox')}
+      ${navButton('aiActivity', 'AI activity')}
+    </div>
   `
 }
 
 function adminNavHtml() {
   return `
-    ${navButton('overview', 'Overview')}
-    ${navButton('inbox', 'All inboxes')}
-    ${navButton('users', 'Users')}
-    ${navButton('playground', 'Playground')}
-    ${navButton('ai', 'Global AI keys')}
-    ${navButton('aiActivity', 'AI activity')}
-    ${navButton('events', 'Events')}
-    ${navButton('chat', 'Chat')}
-    ${navButton('businesses', 'Legacy JSON')}
+    <div class="nav-group">
+      <p class="nav-label">Manage</p>
+      ${navButton('overview', 'Overview')}
+      ${navButton('inbox', 'Inboxes')}
+      ${navButton('users', 'Users')}
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">Lab</p>
+      ${navButton('playground', 'Playground')}
+      ${navButton('ai', 'AI keys')}
+      ${navButton('aiActivity', 'AI activity')}
+      ${navButton('events', 'Events')}
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">Legacy</p>
+      ${navButton('chat', 'Chat')}
+      ${navButton('businesses', 'JSON store')}
+    </div>
   `
 }
 
@@ -237,21 +249,34 @@ function shell(content: string) {
     state.section === 'inbox'
       ? 'content od-content'
       : 'content'
+  const initial = (user?.email || user?.name || 'U').trim().charAt(0).toUpperCase()
+  const statusClass =
+    state.healthOk === true ? 'ok' : state.healthOk === false ? 'bad' : 'wait'
   return `
   <div class="shell ${isBusinessRole() ? 'shell-owner' : 'shell-admin'}">
     <aside class="sidebar${state.navOpen ? ' open' : ''}">
       <div class="brand">
-        <strong>${isSuperAdmin() ? 'WhatsApp Lab Admin' : 'WhatsApp Business'}</strong>
-        <span>${escapeHtml(user?.role || '…')}</span>
+        <div class="brand-mark" aria-hidden="true">S</div>
+        <div class="brand-text">
+          <strong>${isSuperAdmin() ? 'WA Lab' : 'WhatsApp'}</strong>
+          <span>${isSuperAdmin() ? 'Admin' : escapeHtml(user?.business?.name || 'Business')}</span>
+        </div>
       </div>
       <nav class="nav">
         ${isSuperAdmin() ? adminNavHtml() : ownerNavHtml()}
       </nav>
       <div class="sidebar-foot">
-        <div class="muted small">${escapeHtml(user?.email || '')}</div>
-        <div class="muted small">${user?.business ? escapeHtml(user.business.name) : user?.role === 'SUPERADMIN' ? 'All businesses' : ''}</div>
-        <button class="btn ghost" type="button" data-action="logout" style="margin-top:0.5rem;width:100%">Logout</button>
-        <div class="muted small">${state.healthOk ? 'Backend online' : state.healthOk === false ? 'Backend offline' : '…'}</div>
+        <div class="side-user">
+          <div class="side-avatar" aria-hidden="true">${escapeHtml(initial)}</div>
+          <div class="side-user-meta">
+            <strong title="${escapeHtml(user?.email || '')}">${escapeHtml(user?.email || '')}</strong>
+            <span>${escapeHtml(user?.role || '')}</span>
+          </div>
+        </div>
+        <div class="side-foot-row">
+          <span class="side-status ${statusClass}" title="API health"></span>
+          <button class="side-logout" type="button" data-action="logout">Log out</button>
+        </div>
       </div>
     </aside>
     <main class="main">
