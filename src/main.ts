@@ -91,6 +91,7 @@ const state = {
     code: string | null
     wabaId: string | null
     phoneNumberId: string | null
+    completing?: boolean
   } | null,
   branches: emptyBranchesState() as BranchesState,
   fbReady: false,
@@ -1567,24 +1568,40 @@ function listenEmbeddedSignupMessages() {
     }
     if (payload?.type !== 'WA_EMBEDDED_SIGNUP') return
     if (!state.oauthPending) return
-    if (payload.event === 'FINISH' || payload.event === 'FINISH_ONLY_WABA') {
-      state.oauthPending.phoneNumberId = payload.data?.phone_number_id || null
-      state.oauthPending.wabaId = payload.data?.waba_id || null
-      void maybeCompleteOauth()
+    const finishEvents = new Set([
+      'FINISH',
+      'FINISH_ONLY_WABA',
+      'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING',
+    ])
+    if (!payload.event || !finishEvents.has(payload.event)) return
+    if (payload.data?.phone_number_id) {
+      state.oauthPending.phoneNumberId = payload.data.phone_number_id
+    }
+    if (payload.data?.waba_id) {
+      state.oauthPending.wabaId = payload.data.waba_id
+    }
+    // If we already have the OAuth code, finish now (ids optional — server discovers).
+    if (state.oauthPending.code) {
+      void maybeCompleteOauth({ allowDiscover: true })
     }
   })
 }
 
-async function maybeCompleteOauth() {
+async function maybeCompleteOauth(opts: { allowDiscover?: boolean } = {}) {
   const pending = state.oauthPending
-  if (!pending?.businessId || !pending.code || !pending.phoneNumberId || !pending.wabaId) return
+  if (!pending?.businessId || !pending.code) return
+  const hasIds = Boolean(pending.phoneNumberId && pending.wabaId)
+  if (!hasIds && !opts.allowDiscover) return
+  if (pending.completing) return
+  pending.completing = true
   try {
+    toast('info', hasIds ? 'Finishing WhatsApp connect…' : 'Finishing connect (looking up number on server)…')
     await api.v1ConnectWhatsApp({
       businessId: pending.businessId,
       branchId: pending.branchId,
       code: pending.code,
-      phoneNumberId: pending.phoneNumberId,
-      wabaId: pending.wabaId,
+      phoneNumberId: pending.phoneNumberId || undefined,
+      wabaId: pending.wabaId || undefined,
     })
     state.oauthPending = null
     toast('ok', 'WhatsApp connected')
@@ -1596,6 +1613,7 @@ async function maybeCompleteOauth() {
     }
     render()
   } catch (err) {
+    if (pending) pending.completing = false
     toast('err', err instanceof Error ? err.message : 'OAuth connect failed')
   }
 }
@@ -1652,6 +1670,7 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
     code: null,
     wabaId: null,
     phoneNumberId: null,
+    completing: false,
   }
   window.FB.login(
     (response) => {
@@ -1662,16 +1681,14 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
         return
       }
       if (state.oauthPending) state.oauthPending.code = code
-      toast('info', 'Got OAuth code - waiting for phone_number_id from Meta…')
+      toast('info', 'Got OAuth code - finishing connect…')
+      // Wait briefly for WA_EMBEDDED_SIGNUP postMessage; then connect (server can discover ids).
+      // OAuth code is single-use — only one connect call.
       window.setTimeout(() => {
-        if (state.oauthPending?.code && !state.oauthPending.phoneNumberId) {
-          toast(
-            'err',
-            'No phone_number_id from WA_EMBEDDED_SIGNUP yet. Finish the Meta popup, or use Paste token.',
-          )
+        if (state.oauthPending?.code && !state.oauthPending.completing) {
+          void maybeCompleteOauth({ allowDiscover: true })
         }
-      }, 12000)
-      void maybeCompleteOauth()
+      }, 2000)
     },
     {
       config_id: configId,
@@ -1679,9 +1696,7 @@ async function startEmbeddedSignup(businessId: string, branchId: string | null =
       override_default_response_type: true,
       extras: {
         setup: {},
-        featureType: '',
         sessionInfoVersion: '3',
-        version: 'v3',
       },
     },
   )
