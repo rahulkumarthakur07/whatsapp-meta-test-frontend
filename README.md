@@ -1,50 +1,24 @@
-# WhatsApp Meta Test - Frontend
+# WhatsApp Meta Test — Frontend
 
-Vite UI for the WhatsApp / Instagram Cloud Lab.
+Dashboard for the multi-business WhatsApp Cloud lab.
 
-Backend lives in a separate repo: [whatsapp-meta-test-backend](https://github.com/rahulkumarthakur07/whatsapp-meta-test-backend).
+- **Businesses** — create shops, Embedded Signup OAuth, or paste token
+- **Playground** — Meta App ID / secret / Embedded Signup config / public URL
+- **AI** — Inworld chat + TTS, Groq Whisper STT only
+- **Chat / Events / AI activity** — live SSE from the backend
 
-## Setup
+Instagram UI is removed.
+
+## Run locally
 
 ```bash
-cp .env.example .env   # usually leave VITE_API_BASE blank for local proxy
+cp .env.example .env   # optional VITE_API_BASE if not using Vite proxy
 npm install
-npm run dev            # http://localhost:5173
-```
-
-Local Vite proxies `/api`, `/webhooks`, and `/auth` to `http://localhost:3001`.
-
-## Pair with backend (local)
-
-```bash
-# terminal 1 - backend repo
-cd ../whatsapp-meta-test-backend
-npm install && npm run dev
-
-# terminal 2 - this repo
 npm run dev
 ```
 
-Open http://localhost:5173 → **Chat** → **Simulate in** to test without Meta.
+Dev server: `http://localhost:5173` (proxies `/api` and `/webhooks` to `:3001`).
 
-## Production
+## Backend
 
-Build a static site and point it at your backend:
-
-```bash
-# .env
-VITE_API_BASE=https://your-backend.onrender.com
-
-npm run build   # → dist/
-```
-
-Host `dist/` on any static host (Render Static Site, Netlify, Cloudflare Pages).  
-Meta webhooks must still hit the **backend** URL, not this static site.
-
-## Features in the UI
-
-- WhatsApp / Instagram setup
-- Auto-reply (Groq / Gemini / Ollama / Inworld)
-- STT + TTS engines
-- Chat with live SSE updates
-- AI activity timeline
+Pair with [`whatsapp-meta-test-backend`](https://github.com/rahulkumarthakur07/whatsapp-meta-test-backend).
