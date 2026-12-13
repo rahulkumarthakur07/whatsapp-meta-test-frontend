@@ -2,10 +2,13 @@ import './style.css'
 import {
   api,
   getApiOrigin,
+  getAuthToken,
   openEventStream,
+  setAuthToken,
   type AiActivityEntry,
   type Business,
   type ConversationSummary,
+  type LabAuthUser,
   type SafeConfig,
   type StoredEvent,
 } from './api'
@@ -21,11 +24,14 @@ type Section =
   | 'overview'
   | 'businesses'
   | 'inbox'
+  | 'users'
   | 'playground'
   | 'ai'
   | 'chat'
   | 'events'
   | 'aiActivity'
+
+type AuthMode = 'login' | 'register' | 'bootstrap'
 
 type Toast = { id: number; kind: 'ok' | 'err' | 'info'; text: string }
 
@@ -67,6 +73,9 @@ const state = {
   sendTo: '',
   chatComposer: '',
   inbox: emptyInboxState() as InboxState,
+  user: null as LabAuthUser | null,
+  authMode: 'login' as AuthMode,
+  users: [] as LabAuthUser[],
 }
 
 let toastSeq = 1
@@ -138,29 +147,83 @@ function navButton(id: Section, label: string) {
   return `<button class="nav-btn${state.section === id ? ' active' : ''}" type="button" data-nav="${id}">${label}</button>`
 }
 
+function renderAuthScreen() {
+  if (state.authMode === 'register') {
+    return `
+    <div class="auth-screen">
+      <form id="auth-register" class="card auth-card">
+        <h1>Register business</h1>
+        <p class="muted">Creates a BUSINESS_OWNER account + main branch.</p>
+        <label>Your name <input name="name" required /></label>
+        <label>Email <input name="email" type="email" required /></label>
+        <label>Password (min 8) <input name="password" type="password" minlength="8" required /></label>
+        <label>Business name <input name="businessName" required placeholder="Arohi Salon" /></label>
+        <label>Main branch <input name="mainBranchName" value="Main" /></label>
+        <button class="btn primary" type="submit">Create account</button>
+        <button class="btn ghost" type="button" data-auth-mode="login">Back to login</button>
+      </form>
+    </div>`
+  }
+  if (state.authMode === 'bootstrap') {
+    return `
+    <div class="auth-screen">
+      <form id="auth-bootstrap" class="card auth-card">
+        <h1>Create first Superadmin</h1>
+        <p class="muted">Only works when no SUPERADMIN exists yet.</p>
+        <label>Name <input name="name" value="Super Admin" /></label>
+        <label>Email <input name="email" type="email" required /></label>
+        <label>Password (min 8) <input name="password" type="password" minlength="8" required /></label>
+        <button class="btn primary" type="submit">Create superadmin</button>
+        <button class="btn ghost" type="button" data-auth-mode="login">Back to login</button>
+      </form>
+    </div>`
+  }
+  return `
+  <div class="auth-screen">
+    <form id="auth-login" class="card auth-card">
+      <h1>WhatsApp Lab login</h1>
+      <p class="muted">Superadmin sees all businesses. Business owners see only theirs.</p>
+      <label>Email <input name="email" type="email" required autocomplete="username" /></label>
+      <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+      <button class="btn primary" type="submit">Login</button>
+      <div class="row gap" style="margin-top:0.75rem">
+        <button class="btn ghost" type="button" data-auth-mode="register">Register business</button>
+        <button class="btn ghost" type="button" data-auth-mode="bootstrap">First superadmin</button>
+      </div>
+    </form>
+  </div>
+  ${toastHtml()}
+  `
+}
+
 function shell(content: string) {
   const biz = selectedBusiness()
+  const user = state.user
   return `
   <div class="shell">
     <aside class="sidebar${state.navOpen ? ' open' : ''}">
       <div class="brand">
         <strong>WhatsApp Cloud Lab</strong>
-        <span>Multi-business · Inworld + Whisper</span>
+        <span>${escapeHtml(user?.role || '…')} · Inworld + Whisper</span>
       </div>
       <nav class="nav">
         ${navButton('overview', 'Overview')}
-        ${navButton('businesses', 'Businesses (legacy)')}
         ${navButton('inbox', 'Inbox + tenants')}
+        ${user?.role === 'SUPERADMIN' || user?.role === 'BUSINESS_OWNER' ? navButton('users', 'Users') : ''}
         ${navButton('playground', 'Playground')}
         ${navButton('ai', 'AI (Inworld)')}
-        ${navButton('chat', 'Chat (legacy)')}
+        ${navButton('businesses', 'Legacy JSON')}
+        ${navButton('chat', 'Legacy chat')}
         ${navButton('events', 'Events')}
         ${navButton('aiActivity', 'AI activity')}
       </nav>
       <div class="sidebar-foot">
+        <div class="muted small">${escapeHtml(user?.email || '')}</div>
+        <div class="muted small">${user?.business ? escapeHtml(user.business.name) : user?.role === 'SUPERADMIN' ? 'All businesses' : ''}</div>
+        <button class="btn ghost" type="button" data-action="logout" style="margin-top:0.5rem;width:100%">Logout</button>
         <div class="muted small">API ${escapeHtml(getApiOrigin() || 'same-origin proxy')}</div>
         <div class="muted small">${state.healthOk ? 'Backend online' : state.healthOk === false ? 'Backend offline' : '…'}</div>
-        ${biz ? `<div class="muted small">Active: ${escapeHtml(biz.name)}</div>` : ''}
+        ${biz ? `<div class="muted small">Legacy: ${escapeHtml(biz.name)}</div>` : ''}
       </div>
     </aside>
     <main class="main">
@@ -190,6 +253,8 @@ function sectionTitle(section: Section) {
       return 'Businesses (legacy JSON)'
     case 'inbox':
       return 'Shared inbox'
+    case 'users':
+      return 'Users'
     case 'playground':
       return 'Playground settings'
     case 'ai':
@@ -213,6 +278,10 @@ function sectionSubtitle(section: Section) {
       return 'Legacy JSON store (still works for lab_local AI)'
     case 'inbox':
       return 'Prisma multi-tenant inbox · branch phones · encrypted tokens'
+    case 'users':
+      return state.user?.role === 'SUPERADMIN'
+        ? 'All lab users'
+        : 'Users in your business'
     case 'playground':
       return 'Meta App ID, Embedded Signup config, public callback URL'
     case 'ai':
@@ -228,9 +297,39 @@ function sectionSubtitle(section: Section) {
   }
 }
 
+function renderUsers() {
+  const rows = state.users
+    .map(
+      (u) => `
+    <tr>
+      <td>${escapeHtml(u.name)}</td>
+      <td>${escapeHtml(u.email)}</td>
+      <td><span class="pill">${escapeHtml(u.role)}</span></td>
+      <td>${escapeHtml(u.business?.name || (u.role === 'SUPERADMIN' ? '-' : '-'))}</td>
+    </tr>`,
+    )
+    .join('')
+  return `
+  <div class="card">
+    <h2>Lab users</h2>
+    <p class="muted small">SUPERADMIN sees everyone. BUSINESS_OWNER sees only their shop.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Business</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="4" class="muted">No users</td></tr>'}</tbody>
+      </table>
+    </div>
+  </div>`
+}
+
 function render() {
   const root = document.getElementById('app')
   if (!root) return
+  if (!state.user) {
+    root.innerHTML = renderAuthScreen()
+    bindAuth()
+    return
+  }
   let body = '<div class="card"><p class="muted">Loading…</p></div>'
   switch (state.section) {
     case 'overview':
@@ -241,6 +340,9 @@ function render() {
       break
     case 'inbox':
       body = renderInbox(state.inbox)
+      break
+    case 'users':
+      body = renderUsers()
       break
     case 'playground':
       body = renderPlayground()
@@ -261,6 +363,70 @@ function render() {
   root.innerHTML = shell(body)
   bindGlobal()
   bindSection()
+}
+
+function bindAuth() {
+  document.querySelectorAll<HTMLButtonElement>('[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.authMode = (btn.dataset.authMode as AuthMode) || 'login'
+      render()
+    })
+  })
+  document.getElementById('auth-login')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const fd = new FormData(ev.target as HTMLFormElement)
+    try {
+      const result = await api.login(String(fd.get('email') || ''), String(fd.get('password') || ''))
+      setAuthToken(result.token)
+      state.user = result.user
+      if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
+      toast('ok', `Logged in as ${result.user.role}`)
+      await refreshAll()
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Login failed')
+      render()
+    }
+  })
+  document.getElementById('auth-register')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const fd = new FormData(ev.target as HTMLFormElement)
+    try {
+      const result = await api.registerBusiness({
+        email: String(fd.get('email') || ''),
+        password: String(fd.get('password') || ''),
+        name: String(fd.get('name') || ''),
+        businessName: String(fd.get('businessName') || ''),
+        mainBranchName: String(fd.get('mainBranchName') || 'Main'),
+      })
+      setAuthToken(result.token)
+      state.user = result.user
+      if (result.user.businessId) state.inbox.labBusinessId = result.user.businessId
+      toast('ok', 'Business account created')
+      state.section = 'inbox'
+      await refreshAll()
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Register failed')
+      render()
+    }
+  })
+  document.getElementById('auth-bootstrap')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const fd = new FormData(ev.target as HTMLFormElement)
+    try {
+      const result = await api.bootstrapSuperadmin({
+        email: String(fd.get('email') || ''),
+        password: String(fd.get('password') || ''),
+        name: String(fd.get('name') || ''),
+      })
+      setAuthToken(result.token)
+      state.user = result.user
+      toast('ok', 'Superadmin created')
+      await refreshAll()
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Bootstrap failed')
+      render()
+    }
+  })
 }
 
 function copyRow(label: string, value: string, hint = '') {
@@ -702,6 +868,16 @@ function bindGlobal() {
       void refreshSectionData()
     })
   })
+  document.querySelectorAll<HTMLElement>('[data-action="logout"]').forEach((el) => {
+    el.addEventListener('click', () => {
+      setAuthToken(null)
+      state.user = null
+      state.users = []
+      state.authMode = 'login'
+      toast('ok', 'Logged out')
+      render()
+    })
+  })
   document.querySelectorAll<HTMLElement>('[data-action="open-nav"]').forEach((el) => {
     el.addEventListener('click', () => {
       state.navOpen = true
@@ -1099,6 +1275,15 @@ async function refreshSectionData() {
     }
     render()
   }
+  if (state.section === 'users') {
+    try {
+      const data = await api.listUsers()
+      state.users = data.users || []
+    } catch (err) {
+      toast('err', err instanceof Error ? err.message : 'Users load failed')
+    }
+    render()
+  }
   if (state.section === 'aiActivity') {
     await loadAiActivity()
     render()
@@ -1108,6 +1293,21 @@ async function refreshSectionData() {
 async function refreshAll() {
   state.busy = true
   try {
+    if (getAuthToken() && !state.user) {
+      try {
+        const me = await api.me()
+        state.user = me.user
+        if (me.user.businessId) state.inbox.labBusinessId = me.user.businessId
+      } catch {
+        setAuthToken(null)
+        state.user = null
+      }
+    }
+    if (!state.user) {
+      state.busy = false
+      render()
+      return
+    }
     const [health, config, events] = await Promise.all([
       api.health().catch(() => ({ ok: false })),
       api.getConfig(),
@@ -1120,6 +1320,13 @@ async function refreshAll() {
       await loadConversations()
       await loadMemory()
     }
+    if (state.section === 'inbox') {
+      await loadInbox(state.inbox).catch(() => {})
+    }
+    if (state.section === 'users') {
+      const data = await api.listUsers().catch(() => ({ users: [] as LabAuthUser[] }))
+      state.users = data.users || []
+    }
     if (state.section === 'aiActivity' || state.section === 'ai') {
       await loadAiActivity()
     }
@@ -1130,6 +1337,11 @@ async function refreshAll() {
     }
   } catch (err) {
     state.healthOk = false
+    const status = (err as { status?: number })?.status
+    if (status === 401) {
+      setAuthToken(null)
+      state.user = null
+    }
     toast('err', err instanceof Error ? err.message : 'Refresh failed')
   } finally {
     state.busy = false

@@ -1,4 +1,5 @@
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') || ''
+const AUTH_TOKEN_KEY = 'wa_lab_token'
 
 export function getApiOrigin() {
   if (API_BASE) {
@@ -11,17 +12,53 @@ export function getApiOrigin() {
   return ''
 }
 
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function setAuthToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token)
+    else localStorage.removeItem(AUTH_TOKEN_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+export type LabAuthUser = {
+  id: string
+  email: string
+  name: string
+  role: 'SUPERADMIN' | 'BUSINESS_OWNER' | 'STAFF' | string
+  businessId: string | null
+  business?: { id: string; name: string; slug: string } | null
+  staffId?: string | null
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getAuthToken()
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
       'X-Lab-Public-Origin': window.location.origin,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers || {}),
     },
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
+    if (response.status === 401) {
+      const err = new Error((data as { error?: string })?.error || 'Login required') as Error & {
+        status?: number
+      }
+      err.status = 401
+      throw err
+    }
     throw new Error((data as { error?: string })?.error || `HTTP ${response.status}`)
   }
   return data as T
@@ -245,6 +282,32 @@ export const api = {
     request<{ ok: boolean; activities: AiActivityEntry[] }>(`/api/ai-activity?limit=${limit}`),
   clearAiActivity: () =>
     request<{ ok: boolean }>('/api/ai-activity', { method: 'DELETE' }),
+
+  // Auth
+  login: (email: string, password: string) =>
+    request<{ ok: boolean; token: string; user: LabAuthUser }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  registerBusiness: (body: {
+    email: string
+    password: string
+    name?: string
+    businessName: string
+    mainBranchName?: string
+    city?: string
+  }) =>
+    request<{ ok: boolean; token: string; user: LabAuthUser; business?: unknown }>(
+      '/api/v1/auth/register-business',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  bootstrapSuperadmin: (body: { email: string; password: string; name?: string }) =>
+    request<{ ok: boolean; token: string; user: LabAuthUser }>('/api/v1/auth/bootstrap-superadmin', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  me: () => request<{ ok: boolean; user: LabAuthUser }>('/api/v1/auth/me'),
+  listUsers: () => request<{ ok: boolean; users: LabAuthUser[] }>('/api/v1/auth/users'),
 
   // Multi-tenant Prisma inbox (/api/v1) — does not touch Slotani apps
   v1Health: () => request<{ ok: boolean; mode?: string; queue?: string }>('/api/v1/health'),
