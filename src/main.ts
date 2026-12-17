@@ -1249,6 +1249,11 @@ function bindSection() {
           return { events: (res.events || []) as TikTokPanelState['events'] }
         },
         tiktokSimulate: api.tiktokSimulate,
+        tiktokMessagingSubscribeWebhook: api.tiktokMessagingSubscribeWebhook,
+        tiktokMessagingWebhook: api.tiktokMessagingWebhook,
+        tiktokMessagingConversations: api.tiktokMessagingConversations,
+        tiktokMessagingMessages: api.tiktokMessagingMessages,
+        tiktokMessagingSend: api.tiktokMessagingSend,
       },
     })
   }

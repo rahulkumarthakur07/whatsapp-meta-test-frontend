@@ -2,7 +2,7 @@
  * Separate TikTok lab menu: app settings, Login Kit connect, webhooks, profile, videos.
  */
 
-export type TikTokTab = 'overview' | 'settings' | 'connect' | 'webhooks' | 'profile'
+export type TikTokTab = 'overview' | 'settings' | 'connect' | 'webhooks' | 'profile' | 'messaging'
 
 export type TikTokIntegration = {
   id: string
@@ -12,6 +12,7 @@ export type TikTokIntegration = {
   displayName?: string | null
   username?: string | null
   avatarUrl?: string | null
+  apiKind?: string
   scopes?: string
   status: string
   lastError?: string | null
@@ -44,24 +45,33 @@ export type TikTokPanelState = {
       redirectUri: string
       frontendOrigin: string
       scopes: string
+      messagingScopes: string
+      messagingAuthUrl: string
       sandboxMode: boolean
       notes: string
     } | null
     redirectUri: string
     webhookCallbackUrl: string
+    businessMessagingWebhookUrl?: string
     docs?: Record<string, string>
   } | null
   integrations: TikTokIntegration[]
   events: TikTokWebhookEvent[]
   profile: Record<string, unknown> | null
   videos: Array<Record<string, unknown>>
+  conversations: Array<Record<string, unknown>>
+  messages: Array<Record<string, unknown>>
   selectedIntegrationId: string
+  selectedConversationId: string
+  conversationType: 'SINGLE' | 'STRANGER'
   draft: {
     clientKey: string
     clientSecret: string
     redirectUri: string
     frontendOrigin: string
     scopes: string
+    messagingScopes: string
+    messagingAuthUrl: string
     sandboxMode: boolean
     notes: string
     manualOpenId: string
@@ -70,6 +80,7 @@ export type TikTokPanelState = {
     simulateEvent: string
     simulateOpenId: string
     videoIds: string
+    messageText: string
   }
   busy: boolean
   lastError: string | null
@@ -84,13 +95,20 @@ export function emptyTikTokState(): TikTokPanelState {
     events: [],
     profile: null,
     videos: [],
+    conversations: [],
+    messages: [],
     selectedIntegrationId: '',
+    selectedConversationId: '',
+    conversationType: 'SINGLE',
     draft: {
       clientKey: '',
       clientSecret: '',
       redirectUri: '',
       frontendOrigin: '',
       scopes: 'user.info.basic,user.info.profile',
+      messagingScopes:
+        'user.info.basic,user.info.profile,user.account.type,message.list.read,message.list.send,message.list.manage',
+      messagingAuthUrl: '',
       sandboxMode: true,
       notes: '',
       manualOpenId: '',
@@ -99,6 +117,7 @@ export function emptyTikTokState(): TikTokPanelState {
       simulateEvent: 'authorization.removed',
       simulateOpenId: '',
       videoIds: '',
+      messageText: '',
     },
     busy: false,
     lastError: null,
@@ -167,6 +186,9 @@ export function renderTikTokPanel(
     case 'profile':
       body = renderProfile(state, selected)
       break
+    case 'messaging':
+      body = renderMessaging(state, selected, opts.isSuperAdmin)
+      break
     default:
       body = renderOverview(state, opts.isSuperAdmin)
   }
@@ -177,7 +199,7 @@ export function renderTikTokPanel(
       <div>
         <p class="tt-kicker">TikTok for Developers</p>
         <h2>TikTok integration lab</h2>
-        <p class="muted">Login Kit, webhooks, user profile, and video query — separate from WhatsApp.</p>
+        <p class="muted">Login Kit, Business Messaging, webhooks, profile, and videos - separate from WhatsApp.</p>
       </div>
       <div class="tt-hero-meta">
         <div>${cfg?.configured ? statusPill('CONNECTED') : statusPill('SETUP')}</div>
@@ -189,6 +211,7 @@ export function renderTikTokPanel(
       ${tabBtn('overview', 'Overview', state.tab)}
       ${opts.isSuperAdmin ? tabBtn('settings', 'App settings', state.tab) : ''}
       ${tabBtn('connect', 'Connect', state.tab)}
+      ${tabBtn('messaging', 'Messaging', state.tab)}
       ${tabBtn('webhooks', 'Webhooks', state.tab)}
       ${tabBtn('profile', 'Profile & videos', state.tab)}
     </div>
@@ -206,7 +229,8 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
     <section class="od-card">
       <h3>Callback URLs</h3>
       <p class="muted small">Paste these into your TikTok Developer Portal app (Sandbox or Production).</p>
-      ${copyRow('Webhook callback', cfg?.webhookCallbackUrl || '')}
+      ${copyRow('Login Kit webhook', cfg?.webhookCallbackUrl || '')}
+      ${copyRow('Business Messaging webhook', cfg?.businessMessagingWebhookUrl || '')}
       ${copyRow('OAuth redirect URI', cfg?.redirectUri || '')}
       ${copyRow('Frontend return URL', cfg?.settings?.frontendOrigin || '')}
       <p class="muted small">Webhook must be HTTPS. Local: use a tunnel, or set TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 for inject-only tests.</p>
@@ -218,12 +242,13 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
         <li>Client key: <code>${escapeHtml(cfg?.settings?.clientKey || '—')}</code></li>
         <li>Secret saved: <strong>${cfg?.settings?.hasClientSecret ? 'yes' : 'no'}</strong></li>
         <li>Connected accounts (this business): <strong>${state.integrations.filter((i) => i.status === 'CONNECTED').length}</strong></li>
+        <li>Business Messaging connections: <strong>${state.integrations.filter((i) => i.apiKind === 'BUSINESS_MESSAGING' && i.status === 'CONNECTED').length}</strong></li>
         <li>Webhook events loaded: <strong>${state.events.length}</strong></li>
       </ul>
       ${
         isSuperAdmin
           ? `<button class="btn primary" type="button" data-tt-tab="settings">Open app settings</button>`
-          : `<button class="btn primary" type="button" data-tt-tab="connect">Connect TikTok</button>`
+          : `<button class="btn primary" type="button" data-tt-tab="messaging">Open messaging</button>`
       }
     </section>
     <section class="od-card tt-span">
@@ -232,8 +257,10 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
         ${docLink('Overview', docs.overview)}
         ${docLink('Create an app', docs.createApp)}
         ${docLink('Login Kit (Web)', docs.loginKit)}
-        ${docLink('Webhooks', docs.webhooks)}
-        ${docLink('Webhook events', docs.webhookEvents)}
+        ${docLink('Business Messaging get started', docs.getStarted)}
+        ${docLink('BM authentication', docs.authentication)}
+        ${docLink('BM webhooks', docs.bmWebhooks)}
+        ${docLink('Send message', docs.sendMessage)}
         ${docLink('Sandbox', docs.sandbox)}
       </div>
     </section>
@@ -264,9 +291,16 @@ function renderSettings(state: TikTokPanelState) {
       <input name="frontendOrigin" value="${escapeHtml(d.frontendOrigin)}" placeholder="https://yetiwize.com" />
     </label>
     <p class="muted small">After TikTok connect, users land on this UI URL (not the API host). Example: <code>https://yetiwize.com</code></p>
-    <label>Scopes (comma-separated)
+    <label>Login Kit scopes (comma-separated)
       <input name="scopes" value="${escapeHtml(d.scopes)}" />
     </label>
+    <label>Business Messaging scopes
+      <input name="messagingScopes" value="${escapeHtml(d.messagingScopes)}" />
+    </label>
+    <label>Business Messaging auth URL (optional paste from portal)
+      <textarea name="messagingAuthUrl" rows="2" placeholder="TikTok account holder authorization URL from Business API portal">${escapeHtml(d.messagingAuthUrl)}</textarea>
+    </label>
+    <p class="muted small">Portal: My Apps → Basic Information → TikTok account holder authorization URL. Enable Business Messaging permission first.</p>
     <label class="check-row"><input type="checkbox" name="sandboxMode" ${d.sandboxMode ? 'checked' : ''} /> Sandbox mode (lab flag)</label>
     <label>Notes
       <textarea name="notes" rows="3">${escapeHtml(d.notes)}</textarea>
@@ -282,24 +316,6 @@ function renderConnect(
   businessOptionsHtml: string,
   selected: TikTokIntegration | null,
 ) {
-  const rows = state.integrations
-    .map(
-      (i) => `
-    <tr>
-      <td>
-        <button class="linkish" type="button" data-tt-select="${escapeHtml(i.id)}">${escapeHtml(i.displayName || i.username || i.openId)}</button>
-        <div class="muted small">${escapeHtml(i.openId)}</div>
-      </td>
-      <td>${statusPill(i.status)}</td>
-      <td class="muted small">${escapeHtml(i.scopes || '—')}</td>
-      <td class="row tight">
-        <button class="btn ghost" type="button" data-tt-refresh="${escapeHtml(i.id)}">Refresh token</button>
-        <button class="btn ghost" type="button" data-tt-disconnect="${escapeHtml(i.id)}">Disconnect</button>
-      </td>
-    </tr>`,
-    )
-    .join('')
-
   return `
   <div class="tt-grid">
     <section class="od-card">
@@ -309,7 +325,8 @@ function renderConnect(
       </label>
       <p class="muted small">Redirect URI must match the app: <code>${escapeHtml(state.config?.redirectUri || '')}</code></p>
       <div class="row">
-        <button class="btn primary" type="button" data-action="tt-oauth-start" ${state.busy ? 'disabled' : ''}>Continue with TikTok</button>
+        <button class="btn primary" type="button" data-action="tt-oauth-start" ${state.busy ? 'disabled' : ''}>Continue with TikTok (Login Kit)</button>
+        <button class="btn ghost" type="button" data-action="tt-oauth-messaging" ${state.busy ? 'disabled' : ''}>Connect Business Messaging</button>
       </div>
     </section>
     <section class="od-card">
@@ -318,14 +335,135 @@ function renderConnect(
       <label>open_id<input id="tt-manual-openid" value="${escapeHtml(state.draft.manualOpenId)}" /></label>
       <label>access_token<input id="tt-manual-access" value="${escapeHtml(state.draft.manualAccessToken)}" /></label>
       <label>refresh_token (optional)<input id="tt-manual-refresh" value="${escapeHtml(state.draft.manualRefreshToken)}" /></label>
+      <label>API kind
+        <select id="tt-manual-kind">
+          <option value="LOGIN_KIT">Login Kit</option>
+          <option value="BUSINESS_MESSAGING">Business Messaging</option>
+        </select>
+      </label>
       <button class="btn ghost" type="button" data-action="tt-manual-connect" ${state.busy ? 'disabled' : ''}>Save connection</button>
     </section>
     <section class="od-card tt-span">
       <h3>Connections ${selected ? `<span class="muted small">selected ${escapeHtml(selected.openId)}</span>` : ''}</h3>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Account</th><th>Status</th><th>Scopes</th><th></th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="4" class="muted">No TikTok accounts connected for this business</td></tr>'}</tbody>
+          <thead><tr><th>Account</th><th>Kind</th><th>Status</th><th>Scopes</th><th></th></tr></thead>
+          <tbody>${
+            state.integrations
+              .map(
+                (i) => `
+    <tr>
+      <td>
+        <button class="linkish" type="button" data-tt-select="${escapeHtml(i.id)}">${escapeHtml(i.displayName || i.username || i.openId)}</button>
+        <div class="muted small">${escapeHtml(i.openId)}</div>
+      </td>
+      <td><span class="pill gray">${escapeHtml(i.apiKind || 'LOGIN_KIT')}</span></td>
+      <td>${statusPill(i.status)}</td>
+      <td class="muted small">${escapeHtml(i.scopes || '—')}</td>
+      <td class="row tight">
+        <button class="btn ghost" type="button" data-tt-refresh="${escapeHtml(i.id)}">Refresh token</button>
+        <button class="btn ghost" type="button" data-tt-disconnect="${escapeHtml(i.id)}">Disconnect</button>
+      </td>
+    </tr>`,
+              )
+              .join('') || '<tr><td colspan="5" class="muted">No TikTok accounts connected for this business</td></tr>'
+          }</tbody>
+        </table>
+      </div>
+    </section>
+  </div>`
+}
+
+function renderMessaging(
+  state: TikTokPanelState,
+  selected: TikTokIntegration | null,
+  isSuperAdmin: boolean,
+) {
+  const messagingAccounts = state.integrations.filter(
+    (i) => i.apiKind === 'BUSINESS_MESSAGING' && i.status === 'CONNECTED',
+  )
+  const active =
+    messagingAccounts.find((i) => i.id === state.selectedIntegrationId) ||
+    messagingAccounts[0] ||
+    null
+  const options = messagingAccounts
+    .map(
+      (i) =>
+        `<option value="${escapeHtml(i.id)}" ${active?.id === i.id ? 'selected' : ''}>${escapeHtml(i.displayName || i.username || i.openId)}</option>`,
+    )
+    .join('')
+  const convRows = state.conversations
+    .map((c) => {
+      const id = String(c.conversation_id || '')
+      const selectedCls = id === state.selectedConversationId ? ' selected' : ''
+      return `<tr class="${selectedCls}">
+      <td><button class="linkish" type="button" data-tt-conv="${escapeHtml(id)}"><code>${escapeHtml(id)}</code></button></td>
+      <td class="muted small">${escapeHtml(c.update_time || '')}</td>
+    </tr>`
+    })
+    .join('')
+  const msgRows = state.messages
+    .map((m) => {
+      const body =
+        (m.text as { body?: string } | undefined)?.body ||
+        String(m.message_type || 'message')
+      return `<tr>
+      <td class="muted small">${escapeHtml(m.sender || '')}</td>
+      <td>${escapeHtml(body)}</td>
+      <td class="muted small">${escapeHtml(m.timestamp || '')}</td>
+    </tr>`
+    })
+    .join('')
+
+  return `
+  <div class="tt-grid">
+    <section class="od-card">
+      <h3>Business Messaging</h3>
+      <p class="muted small">Needs Business Messaging API access + Advanced Access / Verified Business account. <a class="tt-doc" href="https://business-api.tiktok.com/portal/docs/business-messaging-api-get-started/v1.3" target="_blank" rel="noreferrer">Get started</a></p>
+      ${copyRow('DIRECT_MESSAGE callback', state.config?.businessMessagingWebhookUrl || '')}
+      ${
+        isSuperAdmin
+          ? `<div class="row">
+        <button class="btn primary" type="button" data-action="tt-msg-subscribe" ${state.busy ? 'disabled' : ''}>Subscribe DIRECT_MESSAGE webhook</button>
+        <button class="btn ghost" type="button" data-action="tt-msg-webhook-get">Get webhook config</button>
+      </div>`
+          : ''
+      }
+      <label>Messaging connection
+        <select id="tt-msg-integration">${options || '<option value="">Connect Business Messaging first</option>'}</select>
+      </label>
+      <label>Conversation type
+        <select id="tt-msg-type">
+          <option value="SINGLE" ${state.conversationType === 'SINGLE' ? 'selected' : ''}>SINGLE (accepted chats)</option>
+          <option value="STRANGER" ${state.conversationType === 'STRANGER' ? 'selected' : ''}>STRANGER (message requests)</option>
+        </select>
+      </label>
+      <button class="btn ghost" type="button" data-action="tt-msg-load-conv" ${!active || state.busy ? 'disabled' : ''}>Load conversations</button>
+    </section>
+    <section class="od-card">
+      <h3>Send text</h3>
+      <p class="muted small">Selected conversation: <code>${escapeHtml(state.selectedConversationId || '—')}</code></p>
+      <label>Message
+        <textarea id="tt-msg-text" rows="3">${escapeHtml(state.draft.messageText)}</textarea>
+      </label>
+      <button class="btn primary" type="button" data-action="tt-msg-send" ${!active || !state.selectedConversationId || state.busy ? 'disabled' : ''}>Send</button>
+      <p class="muted small">Limit: up to 10 replies within 48h after the user messages you.</p>
+    </section>
+    <section class="od-card">
+      <h3>Conversations</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>conversation_id</th><th>Updated</th></tr></thead>
+          <tbody>${convRows || '<tr><td colspan="2" class="muted">No conversations loaded</td></tr>'}</tbody>
+        </table>
+      </div>
+    </section>
+    <section class="od-card">
+      <h3>Messages ${selected ? '' : ''}</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>From</th><th>Body</th><th>Time</th></tr></thead>
+          <tbody>${msgRows || '<tr><td colspan="3" class="muted">Pick a conversation</td></tr>'}</tbody>
         </table>
       </div>
     </section>
@@ -450,15 +588,36 @@ export function bindTikTokPanel(
       tiktokConfig: () => Promise<Record<string, unknown>>
       tiktokSaveSettings: (body: Record<string, unknown>) => Promise<Record<string, unknown>>
       tiktokStatus: (businessId: string) => Promise<{ integrations: TikTokIntegration[] }>
-      tiktokOAuthStart: (businessId: string) => Promise<{ authorizeUrl?: string; error?: string }>
+      tiktokOAuthStart: (
+        businessId: string,
+        apiKind?: 'LOGIN_KIT' | 'BUSINESS_MESSAGING',
+      ) => Promise<{ authorizeUrl?: string; error?: string }>
       tiktokConnectManual: (body: Record<string, unknown>) => Promise<Record<string, unknown>>
       tiktokRefresh: (id: string) => Promise<Record<string, unknown>>
       tiktokDisconnect: (id: string) => Promise<Record<string, unknown>>
       tiktokProfile: (id: string) => Promise<{ profile?: Record<string, unknown> }>
       tiktokVideos: (id: string) => Promise<{ videos?: Array<Record<string, unknown>> }>
-      tiktokQueryVideos: (id: string, videoIds: string[]) => Promise<{ videos?: Array<Record<string, unknown>> }>
+      tiktokQueryVideos: (
+        id: string,
+        videoIds: string[],
+      ) => Promise<{ videos?: Array<Record<string, unknown>> }>
       tiktokEvents: (businessId?: string) => Promise<{ events: TikTokWebhookEvent[] }>
       tiktokSimulate: (body: Record<string, unknown>) => Promise<Record<string, unknown>>
+      tiktokMessagingSubscribeWebhook: () => Promise<{ callbackUrl?: string; data?: unknown }>
+      tiktokMessagingWebhook: () => Promise<{ callbackUrl?: string; data?: unknown }>
+      tiktokMessagingConversations: (
+        id: string,
+        type?: 'SINGLE' | 'STRANGER',
+      ) => Promise<{ conversations?: Array<Record<string, unknown>> }>
+      tiktokMessagingMessages: (
+        id: string,
+        conversationId: string,
+      ) => Promise<{ messages?: Array<Record<string, unknown>> }>
+      tiktokMessagingSend: (
+        id: string,
+        conversationId: string,
+        text: string,
+      ) => Promise<Record<string, unknown>>
     }
   },
 ) {
@@ -488,6 +647,8 @@ export function bindTikTokPanel(
         redirectUri: String(fd.get('redirectUri') || ''),
         frontendOrigin: String(fd.get('frontendOrigin') || ''),
         scopes: String(fd.get('scopes') || ''),
+        messagingScopes: String(fd.get('messagingScopes') || ''),
+        messagingAuthUrl: String(fd.get('messagingAuthUrl') || ''),
         sandboxMode: fd.get('sandboxMode') === 'on',
         notes: String(fd.get('notes') || ''),
       })
@@ -501,24 +662,29 @@ export function bindTikTokPanel(
     }
   })
 
-  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-oauth-start"]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (!state.businessId) {
-        helpers.toast('err', 'Pick a business first')
-        return
-      }
-      state.busy = true
+  async function startOAuth(apiKind: 'LOGIN_KIT' | 'BUSINESS_MESSAGING') {
+    if (!state.businessId) {
+      helpers.toast('err', 'Pick a business first')
+      return
+    }
+    state.busy = true
+    helpers.render()
+    try {
+      const result = await helpers.api.tiktokOAuthStart(state.businessId, apiKind)
+      if (!result.authorizeUrl) throw new Error(result.error || 'No authorize URL')
+      window.location.href = result.authorizeUrl
+    } catch (err) {
+      helpers.toast('err', err instanceof Error ? err.message : 'OAuth start failed')
+      state.busy = false
       helpers.render()
-      try {
-        const result = await helpers.api.tiktokOAuthStart(state.businessId)
-        if (!result.authorizeUrl) throw new Error(result.error || 'No authorize URL')
-        window.location.href = result.authorizeUrl
-      } catch (err) {
-        helpers.toast('err', err instanceof Error ? err.message : 'OAuth start failed')
-        state.busy = false
-        helpers.render()
-      }
-    })
+    }
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-oauth-start"]').forEach((btn) => {
+    btn.addEventListener('click', () => void startOAuth('LOGIN_KIT'))
+  })
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-oauth-messaging"]').forEach((btn) => {
+    btn.addEventListener('click', () => void startOAuth('BUSINESS_MESSAGING'))
   })
 
   document.querySelectorAll<HTMLButtonElement>('[data-action="tt-manual-connect"]').forEach((btn) => {
@@ -528,6 +694,8 @@ export function bindTikTokPanel(
         (document.getElementById('tt-manual-access') as HTMLInputElement)?.value || ''
       const refreshToken =
         (document.getElementById('tt-manual-refresh') as HTMLInputElement)?.value || ''
+      const apiKind =
+        (document.getElementById('tt-manual-kind') as HTMLSelectElement)?.value || 'LOGIN_KIT'
       state.draft.manualOpenId = openId
       state.draft.manualAccessToken = accessToken
       state.draft.manualRefreshToken = refreshToken
@@ -539,6 +707,7 @@ export function bindTikTokPanel(
           openId,
           accessToken,
           refreshToken,
+          apiKind,
         })
         helpers.toast('ok', 'TikTok connected')
         await reloadStatus(state, helpers)
@@ -676,6 +845,97 @@ export function bindTikTokPanel(
       }
     })
   })
+
+  document.getElementById('tt-msg-integration')?.addEventListener('change', (ev) => {
+    state.selectedIntegrationId = (ev.target as HTMLSelectElement).value
+  })
+  document.getElementById('tt-msg-type')?.addEventListener('change', (ev) => {
+    state.conversationType = ((ev.target as HTMLSelectElement).value || 'SINGLE') as
+      | 'SINGLE'
+      | 'STRANGER'
+  })
+
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-msg-subscribe"]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const result = await helpers.api.tiktokMessagingSubscribeWebhook()
+        helpers.toast('ok', `Webhook subscribed → ${result.callbackUrl || 'ok'}`)
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Subscribe failed')
+      }
+    })
+  })
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-msg-webhook-get"]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const result = await helpers.api.tiktokMessagingWebhook()
+        helpers.toast('ok', `Callback: ${result.callbackUrl || JSON.stringify(result.data)}`)
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Get webhook failed')
+      }
+    })
+  })
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-msg-load-conv"]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id =
+        (document.getElementById('tt-msg-integration') as HTMLSelectElement)?.value ||
+        state.selectedIntegrationId
+      if (!id) return
+      state.selectedIntegrationId = id
+      state.busy = true
+      helpers.render()
+      try {
+        const result = await helpers.api.tiktokMessagingConversations(id, state.conversationType)
+        state.conversations = result.conversations || []
+        helpers.toast('ok', `Loaded ${state.conversations.length} conversations`)
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Load conversations failed')
+      } finally {
+        state.busy = false
+        helpers.render()
+      }
+    })
+  })
+  document.querySelectorAll<HTMLButtonElement>('[data-tt-conv]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const conversationId = btn.dataset.ttConv || ''
+      const id =
+        (document.getElementById('tt-msg-integration') as HTMLSelectElement)?.value ||
+        state.selectedIntegrationId
+      if (!id || !conversationId) return
+      state.selectedConversationId = conversationId
+      try {
+        const result = await helpers.api.tiktokMessagingMessages(id, conversationId)
+        state.messages = result.messages || []
+        helpers.render()
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Load messages failed')
+      }
+    })
+  })
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tt-msg-send"]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id =
+        (document.getElementById('tt-msg-integration') as HTMLSelectElement)?.value ||
+        state.selectedIntegrationId
+      const text = (document.getElementById('tt-msg-text') as HTMLTextAreaElement)?.value || ''
+      state.draft.messageText = text
+      if (!id || !state.selectedConversationId || !text.trim()) {
+        helpers.toast('err', 'Pick conversation and enter text')
+        return
+      }
+      try {
+        await helpers.api.tiktokMessagingSend(id, state.selectedConversationId, text.trim())
+        helpers.toast('ok', 'Message sent')
+        state.draft.messageText = ''
+        const result = await helpers.api.tiktokMessagingMessages(id, state.selectedConversationId)
+        state.messages = result.messages || []
+        helpers.render()
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Send failed')
+      }
+    })
+  })
 }
 
 async function reloadStatus(
@@ -750,6 +1010,9 @@ async function reloadAll(
         : null) || null,
       redirectUri: String(cfg?.redirectUri || ''),
       webhookCallbackUrl: String(cfg?.webhookCallbackUrl || ''),
+      businessMessagingWebhookUrl: String(
+        (cfg as { businessMessagingWebhookUrl?: string })?.businessMessagingWebhookUrl || '',
+      ),
       docs: (cfg as { docs?: Record<string, string> })?.docs,
     }
     if (state.config.settings) {
@@ -757,6 +1020,9 @@ async function reloadAll(
       state.draft.redirectUri = state.config.settings.redirectUri || ''
       state.draft.frontendOrigin = state.config.settings.frontendOrigin || ''
       state.draft.scopes = state.config.settings.scopes || state.draft.scopes
+      state.draft.messagingScopes =
+        state.config.settings.messagingScopes || state.draft.messagingScopes
+      state.draft.messagingAuthUrl = state.config.settings.messagingAuthUrl || ''
       state.draft.sandboxMode = state.config.settings.sandboxMode !== false
       state.draft.notes = state.config.settings.notes || ''
     }

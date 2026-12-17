@@ -477,13 +477,51 @@ export const api = {
       connectedCount: number
       integrations: Array<Record<string, unknown>>
     }>(`/api/v1/integrations/tiktok/status?businessId=${encodeURIComponent(businessId)}`),
-  tiktokOAuthStart: (businessId: string) =>
+  tiktokOAuthStart: (businessId: string, apiKind: 'LOGIN_KIT' | 'BUSINESS_MESSAGING' = 'LOGIN_KIT') =>
     request<{ ok: boolean; authorizeUrl?: string; error?: string }>(
       '/api/v1/integrations/tiktok/oauth/start',
       {
         method: 'POST',
-        body: JSON.stringify({ businessId, returnOrigin: window.location.origin }),
+        body: JSON.stringify({
+          businessId,
+          apiKind,
+          returnOrigin: window.location.origin,
+        }),
       },
+    ),
+  tiktokMessagingSubscribeWebhook: () =>
+    request<{ ok: boolean; callbackUrl?: string; data?: unknown }>(
+      '/api/v1/integrations/tiktok/messaging/webhook/subscribe',
+      { method: 'POST', body: '{}' },
+    ),
+  tiktokMessagingWebhook: () =>
+    request<{ ok: boolean; callbackUrl?: string; data?: unknown }>(
+      '/api/v1/integrations/tiktok/messaging/webhook',
+    ),
+  tiktokMessagingConversations: (
+    integrationId: string,
+    conversationType: 'SINGLE' | 'STRANGER' = 'SINGLE',
+  ) =>
+    request<{
+      ok: boolean
+      conversations?: Array<Record<string, unknown>>
+      error?: string
+    }>(
+      `/api/v1/integrations/tiktok/${integrationId}/messaging/conversations?conversationType=${conversationType}`,
+    ),
+  tiktokMessagingMessages: (integrationId: string, conversationId: string) =>
+    request<{
+      ok: boolean
+      messages?: Array<Record<string, unknown>>
+      participants?: Array<Record<string, unknown>>
+      error?: string
+    }>(
+      `/api/v1/integrations/tiktok/${integrationId}/messaging/conversations/${encodeURIComponent(conversationId)}/messages`,
+    ),
+  tiktokMessagingSend: (integrationId: string, conversationId: string, text: string) =>
+    request<{ ok: boolean; messageId?: string; error?: string }>(
+      `/api/v1/integrations/tiktok/${integrationId}/messaging/conversations/${encodeURIComponent(conversationId)}/send`,
+      { method: 'POST', body: JSON.stringify({ text }) },
     ),
   tiktokConnectManual: (body: Record<string, unknown>) =>
     request<{ ok: boolean; integration?: unknown }>('/api/v1/integrations/tiktok/connect-manual', {
