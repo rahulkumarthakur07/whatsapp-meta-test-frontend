@@ -229,12 +229,12 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
   <div class="tt-grid">
     <section class="od-card">
       <h3>Callback URLs</h3>
-      <p class="muted small">Paste these into your TikTok Developer Portal app (Sandbox or Production).</p>
-      ${copyRow('Login Kit webhook', cfg?.webhookCallbackUrl || '')}
-      ${copyRow('Business Messaging webhook', cfg?.businessMessagingWebhookUrl || '')}
-      ${copyRow('OAuth redirect URI', cfg?.redirectUri || '')}
+      <p class="muted small">Paste each URL into the matching TikTok Developer Portal field. Do not put the OAuth redirect into Webhook Callback - Test event will fail.</p>
+      ${copyRow('Login Kit webhook (Callback URL / Test event)', cfg?.webhookCallbackUrl || '')}
+      ${copyRow('Business Messaging webhook (DIRECT_MESSAGE)', cfg?.businessMessagingWebhookUrl || '')}
+      ${copyRow('OAuth redirect URI (Login Kit only - browser)', cfg?.redirectUri || '')}
       ${copyRow(
-        'Frontend return URL',
+        'Frontend return URL (lab UI after connect)',
         cfg?.settings?.frontendOrigin || '',
         'Not set - add in App settings (e.g. https://yetiwize.com)',
       )}
@@ -243,7 +243,7 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
           ? `<button class="btn ghost" type="button" data-tt-tab="settings">Set frontend return URL</button>`
           : ''
       }
-      <p class="muted small">Webhook must be HTTPS. Local: use a tunnel, or set TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 for inject-only tests.</p>
+      <p class="muted small">Webhook Test event needs Client secret saved in App settings first. URLs must be HTTPS.</p>
     </section>
     <section class="od-card">
       <h3>Status</h3>
@@ -499,8 +499,9 @@ function renderWebhooks(state: TikTokPanelState, isSuperAdmin: boolean) {
   <div class="tt-grid">
     <section class="od-card">
       <h3>Webhook endpoint</h3>
-      ${copyRow('Callback URL', state.config?.webhookCallbackUrl || '')}
-      <p class="muted small">TikTok POSTs JSON with <code>TikTok-Signature</code> (<code>t=…,s=…</code>). Lab verifies HMAC-SHA256 with your client secret.</p>
+      ${copyRow('Login Kit Callback URL (use this for Test event)', state.config?.webhookCallbackUrl || '')}
+      ${copyRow('Business Messaging webhook', state.config?.businessMessagingWebhookUrl || '')}
+      <p class="muted small">Not the OAuth redirect. TikTok POSTs JSON with <code>TikTok-Signature</code> (<code>t=…,s=…</code>). Save Client secret in App settings before Test event.</p>
       <p class="muted small">Events include <code>authorization.removed</code>, <code>post.publish.*</code>, legacy <code>video.*</code>, and <code>portability.download.ready</code>.</p>
       <button class="btn ghost" type="button" data-action="tt-refresh-events">Refresh events</button>
     </section>
