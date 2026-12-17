@@ -147,14 +147,15 @@ function tabBtn(id: TikTokTab, label: string, active: TikTokTab) {
   return `<button class="tt-tab${active === id ? ' active' : ''}" type="button" data-tt-tab="${id}">${label}</button>`
 }
 
-function copyRow(label: string, value: string) {
+function copyRow(label: string, value: string, emptyHint = 'Not set') {
+  const filled = Boolean(String(value || '').trim())
   return `
-    <div class="copy-row">
+    <div class="copy-row${filled ? '' : ' empty'}">
       <div>
         <strong>${escapeHtml(label)}</strong>
-        <code>${escapeHtml(value || '—')}</code>
+        <code>${escapeHtml(filled ? value : emptyHint)}</code>
       </div>
-      <button class="btn ghost" type="button" data-copy="${escapeHtml(value || '')}" ${value ? '' : 'disabled'}>Copy</button>
+      <button class="btn ghost" type="button" data-copy="${escapeHtml(filled ? value : '')}" ${filled ? '' : 'disabled'}>Copy</button>
     </div>`
 }
 
@@ -232,23 +233,33 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
       ${copyRow('Login Kit webhook', cfg?.webhookCallbackUrl || '')}
       ${copyRow('Business Messaging webhook', cfg?.businessMessagingWebhookUrl || '')}
       ${copyRow('OAuth redirect URI', cfg?.redirectUri || '')}
-      ${copyRow('Frontend return URL', cfg?.settings?.frontendOrigin || '')}
+      ${copyRow(
+        'Frontend return URL',
+        cfg?.settings?.frontendOrigin || '',
+        'Not set - add in App settings (e.g. https://yetiwize.com)',
+      )}
+      ${
+        !cfg?.settings?.frontendOrigin && isSuperAdmin
+          ? `<button class="btn ghost" type="button" data-tt-tab="settings">Set frontend return URL</button>`
+          : ''
+      }
       <p class="muted small">Webhook must be HTTPS. Local: use a tunnel, or set TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 for inject-only tests.</p>
     </section>
     <section class="od-card">
       <h3>Status</h3>
       <ul class="tt-list">
-        <li>App configured: <strong>${cfg?.configured ? 'yes' : 'no'}</strong></li>
+        <li>App configured: <strong>${cfg?.configured ? 'yes' : 'no'}</strong>${!cfg?.configured ? ' <span class="muted small">(need client key + secret)</span>' : ''}</li>
         <li>Client key: <code>${escapeHtml(cfg?.settings?.clientKey || '—')}</code></li>
-        <li>Secret saved: <strong>${cfg?.settings?.hasClientSecret ? 'yes' : 'no'}</strong></li>
+        <li>Secret saved: <strong>${cfg?.settings?.hasClientSecret ? 'yes' : 'no'}</strong>${!cfg?.settings?.hasClientSecret ? ' <span class="muted small">(paste secret in App settings)</span>' : ''}</li>
+        <li>Frontend return URL: <strong>${cfg?.settings?.frontendOrigin ? 'set' : 'missing'}</strong></li>
         <li>Connected accounts (this business): <strong>${state.integrations.filter((i) => i.status === 'CONNECTED').length}</strong></li>
         <li>Business Messaging connections: <strong>${state.integrations.filter((i) => i.apiKind === 'BUSINESS_MESSAGING' && i.status === 'CONNECTED').length}</strong></li>
         <li>Webhook events loaded: <strong>${state.events.length}</strong></li>
       </ul>
       ${
         isSuperAdmin
-          ? `<button class="btn primary" type="button" data-tt-tab="settings">Open app settings</button>`
-          : `<button class="btn primary" type="button" data-tt-tab="messaging">Open messaging</button>`
+          ? `<div class="row"><button class="btn primary" type="button" data-tt-tab="settings">Open app settings</button></div>`
+          : `<div class="row"><button class="btn primary" type="button" data-tt-tab="messaging">Open messaging</button></div>`
       }
     </section>
     <section class="od-card tt-span">

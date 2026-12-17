@@ -382,7 +382,7 @@ function sectionSubtitle(section: Section) {
     case 'playground':
       return 'Meta App ID, Embedded Signup, public webhook URL'
     case 'tiktok':
-      return 'Login Kit, webhooks, profile, and video tools'
+      return 'Login Kit, Business Messaging, webhooks, profile, and videos'
     case 'ai':
       return 'Inworld + Whisper keys for the whole lab'
     case 'chat':

@@ -1256,7 +1256,28 @@ a.btn[aria-disabled='true'] {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #f8fafc;
+  color: #0f172a;
   overflow-x: auto;
+  word-break: break-all;
+}
+
+/* Dark lab shell: light code chips look like empty white holes */
+.shell-admin .copy-row code,
+.shell-owner .copy-row code,
+.tt-panel .copy-row code {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e4e4e7;
+}
+
+.shell-admin .copy-row.empty code,
+.shell-owner .copy-row.empty code,
+.tt-panel .copy-row.empty code {
+  background: rgba(254, 44, 85, 0.08);
+  border-style: dashed;
+  border-color: rgba(254, 44, 85, 0.35);
+  color: #a1a1aa;
+  font-style: italic;
 }
 
 .list {
@@ -4382,6 +4403,20 @@ select {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.tt-panel .od-card .row .btn.primary,
+.tt-panel .od-card > .btn.primary {
+  width: auto;
+  align-self: flex-start;
+}
+
+.tt-panel .od-card .tt-list code {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 0.1rem 0.35rem;
+  color: #e4e4e7;
 }
 
 @media (max-width: 900px) {
