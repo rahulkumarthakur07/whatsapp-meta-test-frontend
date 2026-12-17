@@ -480,7 +480,10 @@ export const api = {
   tiktokOAuthStart: (businessId: string) =>
     request<{ ok: boolean; authorizeUrl?: string; error?: string }>(
       '/api/v1/integrations/tiktok/oauth/start',
-      { method: 'POST', body: JSON.stringify({ businessId }) },
+      {
+        method: 'POST',
+        body: JSON.stringify({ businessId, returnOrigin: window.location.origin }),
+      },
     ),
   tiktokConnectManual: (body: Record<string, unknown>) =>
     request<{ ok: boolean; integration?: unknown }>('/api/v1/integrations/tiktok/connect-manual', {
