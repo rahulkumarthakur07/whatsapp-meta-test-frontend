@@ -42,6 +42,13 @@ import {
   renderOwnerHome,
   type OwnerDashState,
 } from './ownerDashboard'
+import {
+  bindTikTokPanel,
+  emptyTikTokState,
+  reloadTikTokPanel,
+  renderTikTokPanel,
+  type TikTokPanelState,
+} from './tiktokPanel'
 
 type Section =
   | 'overview'
@@ -51,6 +58,7 @@ type Section =
   | 'inbox'
   | 'users'
   | 'playground'
+  | 'tiktok'
   | 'ai'
   | 'chat'
   | 'events'
@@ -106,6 +114,7 @@ const state = {
   authDraft: emptyAuthDraft() as AuthDraft,
   users: [] as LabAuthUser[],
   ownerDash: emptyOwnerDash() as OwnerDashState,
+  tiktok: emptyTikTokState() as TikTokPanelState,
 }
 
 let toastSeq = 1
@@ -205,6 +214,7 @@ function allowedSections(): Section[] {
       'inbox',
       'users',
       'playground',
+      'tiktok',
       'ai',
       'events',
       'aiActivity',
@@ -213,7 +223,7 @@ function allowedSections(): Section[] {
     ]
   }
   // Business owner / staff: focused product surface only
-  return ['home', 'branches', 'inbox', 'aiActivity']
+  return ['home', 'branches', 'inbox', 'aiActivity', 'tiktok']
 }
 
 function navButton(id: Section, label: string) {
@@ -229,6 +239,10 @@ function ownerNavHtml() {
       ${navButton('inbox', 'Inbox')}
       ${navButton('aiActivity', 'AI activity')}
     </div>
+    <div class="nav-group">
+      <p class="nav-label">Integrations</p>
+      ${navButton('tiktok', 'TikTok')}
+    </div>
   `
 }
 
@@ -243,6 +257,7 @@ function adminNavHtml() {
     <div class="nav-group">
       <p class="nav-label">Lab</p>
       ${navButton('playground', 'Playground')}
+      ${navButton('tiktok', 'TikTok')}
       ${navButton('ai', 'AI keys')}
       ${navButton('aiActivity', 'AI activity')}
       ${navButton('events', 'Events')}
@@ -333,6 +348,8 @@ function sectionTitle(section: Section) {
       return 'Users'
     case 'playground':
       return 'Playground settings'
+    case 'tiktok':
+      return 'TikTok'
     case 'ai':
       return 'Global AI keys'
     case 'chat':
@@ -364,6 +381,8 @@ function sectionSubtitle(section: Section) {
       return 'Owners and staff'
     case 'playground':
       return 'Meta App ID, Embedded Signup, public webhook URL'
+    case 'tiktok':
+      return 'Login Kit, webhooks, profile, and video tools'
     case 'ai':
       return 'Inworld + Whisper keys for the whole lab'
     case 'chat':
@@ -457,6 +476,12 @@ function render() {
       break
     case 'playground':
       body = renderPlayground()
+      break
+    case 'tiktok':
+      body = renderTikTokPanel(state.tiktok, {
+        isSuperAdmin: isSuperAdmin(),
+        businessOptionsHtml: labBusinessOptionsHtml(),
+      })
       break
     case 'ai':
       body = renderAi()
@@ -567,6 +592,24 @@ function businessOptionsHtml(includeEmpty = false) {
   return includeEmpty && !opts
     ? '<option value="">(create a business first)</option>'
     : opts || '<option value="">(none)</option>'
+}
+
+/** Lab Prisma tenants for TikTok (not legacy JSON store). */
+function labBusinessOptionsHtml() {
+  const selected = state.tiktok.businessId
+  const fromInbox = state.inbox.labBusinesses || []
+  if (fromInbox.length) {
+    return fromInbox
+      .map(
+        (b) =>
+          `<option value="${escapeHtml(b.id)}" ${b.id === selected ? 'selected' : ''}>${escapeHtml(b.name)}</option>`,
+      )
+      .join('')
+  }
+  if (state.user?.businessId) {
+    return `<option value="${escapeHtml(state.user.businessId)}" selected>${escapeHtml(state.user.business?.name || 'My business')}</option>`
+  }
+  return '<option value="">(no lab businesses)</option>'
 }
 
 function renderBusinesses() {
@@ -1180,6 +1223,36 @@ function bindSection() {
     })
   }
 
+  if (state.section === 'tiktok') {
+    bindTikTokPanel(state.tiktok, {
+      toast,
+      render,
+      isSuperAdmin,
+      api: {
+        tiktokConfig: api.tiktokConfig,
+        tiktokSaveSettings: api.tiktokSaveSettings,
+        tiktokStatus: async (businessId) => {
+          const res = await api.tiktokStatus(businessId)
+          return {
+            integrations: (res.integrations || []) as TikTokPanelState['integrations'],
+          }
+        },
+        tiktokOAuthStart: api.tiktokOAuthStart,
+        tiktokConnectManual: api.tiktokConnectManual,
+        tiktokRefresh: api.tiktokRefresh,
+        tiktokDisconnect: api.tiktokDisconnect,
+        tiktokProfile: api.tiktokProfile,
+        tiktokVideos: api.tiktokVideos,
+        tiktokQueryVideos: api.tiktokQueryVideos,
+        tiktokEvents: async (businessId) => {
+          const res = await api.tiktokEvents(businessId)
+          return { events: (res.events || []) as TikTokPanelState['events'] }
+        },
+        tiktokSimulate: api.tiktokSimulate,
+      },
+    })
+  }
+
   if (state.section === 'playground') {
     document.getElementById('playground-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault()
@@ -1467,6 +1540,43 @@ async function refreshSectionData() {
     await loadAiActivity()
     render()
   }
+  if (state.section === 'tiktok') {
+    await ensureTikTokBusinessContext()
+    await reloadTikTokPanel(state.tiktok, {
+      api: {
+        tiktokConfig: api.tiktokConfig,
+        tiktokStatus: async (businessId) => {
+          const res = await api.tiktokStatus(businessId)
+          return {
+            integrations: (res.integrations || []) as TikTokPanelState['integrations'],
+          }
+        },
+        tiktokEvents: async (businessId) => {
+          const res = await api.tiktokEvents(businessId)
+          return { events: (res.events || []) as TikTokPanelState['events'] }
+        },
+      },
+      isSuperAdmin,
+    })
+    render()
+  }
+}
+
+async function ensureTikTokBusinessContext() {
+  if (!state.inbox.labBusinesses.length) {
+    try {
+      await loadInbox(state.inbox)
+    } catch {
+      // ignore — owner may still have businessId on user
+    }
+  }
+  if (!state.tiktok.businessId) {
+    state.tiktok.businessId =
+      state.user?.businessId ||
+      state.inbox.labBusinessId ||
+      state.inbox.labBusinesses[0]?.id ||
+      ''
+  }
 }
 
 async function refreshAll() {
@@ -1528,6 +1638,25 @@ async function refreshAll() {
     }
     if (state.section === 'aiActivity' || state.section === 'ai') {
       await loadAiActivity()
+    }
+    if (state.section === 'tiktok') {
+      await ensureTikTokBusinessContext()
+      await reloadTikTokPanel(state.tiktok, {
+        api: {
+          tiktokConfig: api.tiktokConfig,
+          tiktokStatus: async (businessId) => {
+            const res = await api.tiktokStatus(businessId)
+            return {
+              integrations: (res.integrations || []) as TikTokPanelState['integrations'],
+            }
+          },
+          tiktokEvents: async (businessId) => {
+            const res = await api.tiktokEvents(businessId)
+            return { events: (res.events || []) as TikTokPanelState['events'] }
+          },
+        },
+        isSuperAdmin,
+      })
     }
     // Do NOT set public base from window.location — that is the frontend (yetiwize.com).
     // Public base must stay as the backend API host for Meta webhooks.
@@ -1801,8 +1930,36 @@ function onSse(data: unknown) {
   }
 }
 
+function consumeTikTokOAuthReturn() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const flag = params.get('tiktok')
+    if (!flag) return
+    if (flag === 'connected') {
+      toast('ok', 'TikTok connected')
+      state.section = 'tiktok'
+      state.tiktok.tab = 'connect'
+      const businessId = params.get('businessId')
+      if (businessId) state.tiktok.businessId = businessId
+    } else if (flag === 'error') {
+      toast('err', params.get('message') || 'TikTok OAuth failed')
+      state.section = 'tiktok'
+      state.tiktok.tab = 'connect'
+    }
+    const url = new URL(window.location.href)
+    url.searchParams.delete('tiktok')
+    url.searchParams.delete('message')
+    url.searchParams.delete('businessId')
+    url.searchParams.delete('openId')
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+  } catch {
+    // ignore
+  }
+}
+
 async function boot() {
   listenEmbeddedSignupMessages()
+  consumeTikTokOAuthReturn()
   render()
   await refreshAll()
   ensureFacebookSdk()

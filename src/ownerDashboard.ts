@@ -370,6 +370,7 @@ export function renderAdminOverview(opts: {
       <button class="od-shortcut" type="button" data-nav="inbox"><span class="od-shortcut-icon in" aria-hidden="true"></span><strong>All inboxes</strong><span>Tenants + chats</span></button>
       <button class="od-shortcut" type="button" data-nav="users"><span class="od-shortcut-icon br" aria-hidden="true"></span><strong>Users</strong><span>Owners and staff</span></button>
       <button class="od-shortcut" type="button" data-nav="playground"><span class="od-shortcut-icon ai" aria-hidden="true"></span><strong>Playground</strong><span>Meta app + webhook</span></button>
+      <button class="od-shortcut" type="button" data-nav="tiktok"><span class="od-shortcut-icon ai" aria-hidden="true"></span><strong>TikTok</strong><span>Login Kit + webhooks</span></button>
       <button class="od-shortcut" type="button" data-nav="events"><span class="od-shortcut-icon in" aria-hidden="true"></span><strong>Events</strong><span>Webhook log</span></button>
       <button class="od-shortcut" type="button" data-nav="ai"><span class="od-shortcut-icon ai" aria-hidden="true"></span><strong>Global AI keys</strong><span>Inworld / Whisper</span></button>
       <button class="od-shortcut" type="button" data-nav="aiActivity"><span class="od-shortcut-icon ai" aria-hidden="true"></span><strong>AI activity</strong><span>Across the lab</span></button>

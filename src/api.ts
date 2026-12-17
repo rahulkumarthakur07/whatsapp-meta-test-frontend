@@ -455,6 +455,70 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+
+  // TikTok lab (separate from WhatsApp)
+  tiktokConfig: () =>
+    request<{
+      ok: boolean
+      configured: boolean
+      settings: Record<string, unknown>
+      redirectUri: string
+      webhookCallbackUrl: string
+      docs?: Record<string, string>
+    }>('/api/v1/integrations/tiktok/config'),
+  tiktokSaveSettings: (body: Record<string, unknown>) =>
+    request<{ ok: boolean; settings: Record<string, unknown> }>(
+      '/api/v1/integrations/tiktok/settings',
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
+  tiktokStatus: (businessId: string) =>
+    request<{
+      ok: boolean
+      connectedCount: number
+      integrations: Array<Record<string, unknown>>
+    }>(`/api/v1/integrations/tiktok/status?businessId=${encodeURIComponent(businessId)}`),
+  tiktokOAuthStart: (businessId: string) =>
+    request<{ ok: boolean; authorizeUrl?: string; error?: string }>(
+      '/api/v1/integrations/tiktok/oauth/start',
+      { method: 'POST', body: JSON.stringify({ businessId }) },
+    ),
+  tiktokConnectManual: (body: Record<string, unknown>) =>
+    request<{ ok: boolean; integration?: unknown }>('/api/v1/integrations/tiktok/connect-manual', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  tiktokRefresh: (integrationId: string) =>
+    request<{ ok: boolean }>(`/api/v1/integrations/tiktok/${integrationId}/refresh`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  tiktokDisconnect: (integrationId: string) =>
+    request<{ ok: boolean }>(`/api/v1/integrations/tiktok/${integrationId}/disconnect`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  tiktokProfile: (integrationId: string) =>
+    request<{ ok: boolean; profile?: Record<string, unknown> }>(
+      `/api/v1/integrations/tiktok/${integrationId}/profile`,
+    ),
+  tiktokVideos: (integrationId: string) =>
+    request<{ ok: boolean; videos?: Array<Record<string, unknown>> }>(
+      `/api/v1/integrations/tiktok/${integrationId}/videos`,
+    ),
+  tiktokQueryVideos: (integrationId: string, videoIds: string[]) =>
+    request<{ ok: boolean; videos?: Array<Record<string, unknown>> }>(
+      `/api/v1/integrations/tiktok/${integrationId}/videos/query`,
+      { method: 'POST', body: JSON.stringify({ videoIds }) },
+    ),
+  tiktokEvents: (businessId?: string) =>
+    request<{ ok: boolean; events: Array<Record<string, unknown>> }>(
+      `/api/v1/integrations/tiktok/events${businessId ? `?businessId=${encodeURIComponent(businessId)}` : ''}`,
+    ),
+  tiktokSimulate: (body: Record<string, unknown>) =>
+    request<{ ok: boolean }>('/api/v1/integrations/tiktok/events/simulate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 }
 
 export function openEventStream(onMessage: (data: unknown) => void): () => void {

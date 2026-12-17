@@ -4257,6 +4257,147 @@ select {
   }
 }
 
+/* TikTok lab panel (separate from WhatsApp) */
+.tt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.tt-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.tt-kicker {
+  margin: 0 0 0.25rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sidebar-muted, #71717a);
+}
+
+.tt-hero h2 {
+  margin: 0 0 0.35rem;
+}
+
+.tt-hero-meta {
+  text-align: right;
+}
+
+.tt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tt-tab {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--sidebar-text, #c4c4c8);
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.tt-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tt-tab.active {
+  background: #fe2c55;
+  border-color: #fe2c55;
+  color: #fff;
+}
+
+.tt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.tt-span {
+  grid-column: 1 / -1;
+}
+
+.tt-list {
+  margin: 0 0 1rem;
+  padding-left: 1.1rem;
+  line-height: 1.6;
+}
+
+.tt-doc-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tt-doc {
+  display: inline-flex;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(254, 44, 85, 0.12);
+  color: #ff6b8a;
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.tt-doc:hover {
+  background: rgba(254, 44, 85, 0.2);
+}
+
+.tt-error {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.tt-payload,
+.tt-json {
+  margin: 0.5rem 0 0;
+  max-height: 280px;
+  overflow: auto;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tt-panel .linkish {
+  background: none;
+  border: 0;
+  color: #ff6b8a;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+}
+
+.tt-panel .row.tight {
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.tt-panel .check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .tt-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tt-hero {
+    flex-direction: column;
+  }
+
+  .tt-hero-meta {
+    text-align: left;
+  }
+}
+
 /* Testing one-click login */
 .ob-dev-box {
   margin-top: 0.85rem;
