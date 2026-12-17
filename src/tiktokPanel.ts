@@ -501,9 +501,11 @@ function renderWebhooks(state: TikTokPanelState, isSuperAdmin: boolean) {
       <h3>Webhook endpoint</h3>
       ${copyRow('Login Kit Callback URL (use this for Test event)', state.config?.webhookCallbackUrl || '')}
       ${copyRow('Business Messaging webhook', state.config?.businessMessagingWebhookUrl || '')}
-      <p class="muted small">Not the OAuth redirect. TikTok POSTs JSON with <code>TikTok-Signature</code> (<code>t=…,s=…</code>). Save Client secret in App settings before Test event.</p>
+      <p class="muted small">In TikTok portal: paste the Login Kit Callback URL into the Webhooks field first - then <strong>Test URL</strong> unlocks. Do not use the OAuth redirect.</p>
       <p class="muted small">Events include <code>authorization.removed</code>, <code>post.publish.*</code>, legacy <code>video.*</code>, and <code>portability.download.ready</code>.</p>
-      <button class="btn ghost" type="button" data-action="tt-refresh-events">Refresh events</button>
+      <div class="row">
+        <button class="btn primary" type="button" data-action="tt-refresh-events" ${state.busy ? 'disabled' : ''}>Refresh events</button>
+      </div>
     </section>
     ${
       isSuperAdmin
@@ -765,8 +767,22 @@ export function bindTikTokPanel(
 
   document.querySelectorAll<HTMLButtonElement>('[data-action="tt-refresh-events"]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await reloadEvents(state, helpers)
+      state.busy = true
       helpers.render()
+      try {
+        await reloadEvents(state, helpers)
+        helpers.toast(
+          'ok',
+          state.events.length
+            ? `Loaded ${state.events.length} webhook event(s)`
+            : 'No webhook events yet - run Test URL in TikTok portal, or Inject webhook here',
+        )
+      } catch (err) {
+        helpers.toast('err', err instanceof Error ? err.message : 'Refresh events failed')
+      } finally {
+        state.busy = false
+        helpers.render()
+      }
     })
   })
 
