@@ -42,6 +42,7 @@ export type TikTokPanelState = {
       hasClientSecret: boolean
       clientSecretMasked: string | null
       redirectUri: string
+      frontendOrigin: string
       scopes: string
       sandboxMode: boolean
       notes: string
@@ -59,6 +60,7 @@ export type TikTokPanelState = {
     clientKey: string
     clientSecret: string
     redirectUri: string
+    frontendOrigin: string
     scopes: string
     sandboxMode: boolean
     notes: string
@@ -87,6 +89,7 @@ export function emptyTikTokState(): TikTokPanelState {
       clientKey: '',
       clientSecret: '',
       redirectUri: '',
+      frontendOrigin: '',
       scopes: 'user.info.basic,user.info.profile',
       sandboxMode: true,
       notes: '',
@@ -205,6 +208,7 @@ function renderOverview(state: TikTokPanelState, isSuperAdmin: boolean) {
       <p class="muted small">Paste these into your TikTok Developer Portal app (Sandbox or Production).</p>
       ${copyRow('Webhook callback', cfg?.webhookCallbackUrl || '')}
       ${copyRow('OAuth redirect URI', cfg?.redirectUri || '')}
+      ${copyRow('Frontend return URL', cfg?.settings?.frontendOrigin || '')}
       <p class="muted small">Webhook must be HTTPS. Local: use a tunnel, or set TIKTOK_WEBHOOK_SKIP_SIGNATURE=1 for inject-only tests.</p>
     </section>
     <section class="od-card">
@@ -253,9 +257,13 @@ function renderSettings(state: TikTokPanelState) {
     <label>Client secret ${state.config?.settings?.hasClientSecret ? `(saved ${escapeHtml(state.config.settings.clientSecretMasked || '')})` : ''}
       <input name="clientSecret" type="password" value="" placeholder="${state.config?.settings?.hasClientSecret ? 'Leave blank to keep current' : 'Paste client secret'}" autocomplete="off" />
     </label>
-    <label>Redirect URI override (optional)
-      <input name="redirectUri" value="${escapeHtml(d.redirectUri)}" placeholder="Empty = lab default callback" />
+    <label>OAuth redirect URI override (optional)
+      <input name="redirectUri" value="${escapeHtml(d.redirectUri)}" placeholder="Empty = lab default API callback" />
     </label>
+    <label>Frontend return URL
+      <input name="frontendOrigin" value="${escapeHtml(d.frontendOrigin)}" placeholder="https://yetiwize.com" />
+    </label>
+    <p class="muted small">After TikTok connect, users land on this UI URL (not the API host). Example: <code>https://yetiwize.com</code></p>
     <label>Scopes (comma-separated)
       <input name="scopes" value="${escapeHtml(d.scopes)}" />
     </label>
@@ -478,6 +486,7 @@ export function bindTikTokPanel(
         clientKey: String(fd.get('clientKey') || ''),
         clientSecret: String(fd.get('clientSecret') || ''),
         redirectUri: String(fd.get('redirectUri') || ''),
+        frontendOrigin: String(fd.get('frontendOrigin') || ''),
         scopes: String(fd.get('scopes') || ''),
         sandboxMode: fd.get('sandboxMode') === 'on',
         notes: String(fd.get('notes') || ''),
@@ -746,6 +755,7 @@ async function reloadAll(
     if (state.config.settings) {
       state.draft.clientKey = state.config.settings.clientKey || ''
       state.draft.redirectUri = state.config.settings.redirectUri || ''
+      state.draft.frontendOrigin = state.config.settings.frontendOrigin || ''
       state.draft.scopes = state.config.settings.scopes || state.draft.scopes
       state.draft.sandboxMode = state.config.settings.sandboxMode !== false
       state.draft.notes = state.config.settings.notes || ''
